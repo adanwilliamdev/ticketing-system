@@ -1,0 +1,133 @@
+package com.ticketing.integration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.ticketing.domain.Event;
+import com.ticketing.domain.PaymentStatus;
+import com.ticketing.domain.ReservationStatus;
+import com.ticketing.domain.TicketStatus;
+import com.ticketing.dto.PaymentResponse;
+import com.ticketing.dto.ReservationResponse;
+import com.ticketing.dto.SeatResponse;
+import com.ticketing.integration.Concurrent.Outcome;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+
+/** Testes pela camada HTTP: serialização, validação, códigos de status e a mesma garantia de concorrência. */
+class ApiFlowIT extends AbstractIntegrationTest {
+
+    @Autowired
+    TestRestTemplate http;
+
+    private static Map<String, Object> reservationBody(Event event, String seat, String email) {
+        return Map.of("eventId", event.getId(), "seatNumber", seat, "userEmail", email);
+    }
+
+    @Test
+    void concurrentHttpRequestsForTheSameSeatYieldOneCreatedAndTheRestBadRequest() throws Exception {
+        Event event = createEvent(5);
+
+        List<Outcome<HttpStatus>> results = Concurrent.run(20, i -> () -> {
+            ResponseEntity<String> response = http.postForEntity("/api/reservations",
+                    reservationBody(event, seat(1), "user" + i + "@test.com"), String.class);
+            return HttpStatus.valueOf(response.getStatusCode().value());
+        });
+
+        assertThat(results).allSatisfy(o -> assertThat(o.error()).isNull());
+        assertThat(results).filteredOn(o -> o.value() == HttpStatus.CREATED).hasSize(1);
+        assertThat(results).filteredOn(o -> o.value() == HttpStatus.BAD_REQUEST).hasSize(19);
+        assertThat(countWhere("reservations", "ACTIVE")).isEqualTo(1);
+    }
+
+    @Test
+    void fullPurchaseFlowReserveThenPayThenIdempotentRetry() {
+        Event event = createEvent(3);
+
+        ResponseEntity<ReservationResponse> reserved = http.postForEntity("/api/reservations",
+                reservationBody(event, seat(2), "buyer@test.com"), ReservationResponse.class);
+        assertThat(reserved.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        String token = reserved.getBody().reservationToken();
+        assertThat(token).isNotBlank();
+        assertThat(reserved.getBody().status()).isEqualTo(ReservationStatus.ACTIVE);
+
+        Map<String, Object> payment = Map.of("reservationToken", token, "paymentMethod", "PIX",
+                "idempotencyKey", UUID.randomUUID().toString());
+        ResponseEntity<PaymentResponse> paid = http.postForEntity("/api/payments", payment, PaymentResponse.class);
+        assertThat(paid.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(paid.getBody().status()).isEqualTo(PaymentStatus.COMPLETED);
+
+        // Reenvio com a mesma chave (ex.: timeout no cliente): 409 e nenhuma cobrança nova.
+        ResponseEntity<String> retry = http.postForEntity("/api/payments", payment, String.class);
+        assertThat(retry.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(gateway.attempts()).isEqualTo(1);
+
+        assertThat(http.getForObject("/api/reservations/" + token, ReservationResponse.class).status())
+                .isEqualTo(ReservationStatus.COMPLETED);
+
+        SeatResponse[] seats = http.getForObject("/api/events/" + event.getId() + "/seats", SeatResponse[].class);
+        assertThat(seats).filteredOn(s -> s.seatNumber().equals(seat(2)))
+                .singleElement().extracting(SeatResponse::status).isEqualTo(TicketStatus.SOLD);
+
+        // Assento vendido não pode mais ser reservado.
+        ResponseEntity<String> again = http.postForEntity("/api/reservations",
+                reservationBody(event, seat(2), "late@test.com"), String.class);
+        assertThat(again.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+    }
+
+    @Test
+    void invalidRequestsAreRejectedWithoutTouchingState() {
+        Event event = createEvent(2);
+
+        ResponseEntity<String> noSeat = http.postForEntity("/api/reservations",
+                Map.of("eventId", event.getId(), "userEmail", "a@test.com"), String.class);
+        assertThat(noSeat.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+
+        ResponseEntity<String> unknownEvent = http.postForEntity("/api/reservations",
+                Map.of("eventId", 999999, "seatNumber", seat(1)), String.class);
+        assertThat(unknownEvent.getStatusCode().is4xxClientError()).isTrue();
+
+        ResponseEntity<String> unknownToken = http.getForEntity("/api/reservations/does-not-exist", String.class);
+        assertThat(unknownToken.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+
+        assertThat(count("reservations")).isZero();
+        assertThat(availableTickets(event)).isEqualTo(2);
+    }
+
+    @Test
+    void expirationEndpointRequiresTheSecretAndReleasesExpiredReservations() {
+        Event event = createEvent(2);
+        String token = http.postForEntity("/api/reservations", reservationBody(event, seat(1), "a@test.com"),
+                ReservationResponse.class).getBody().reservationToken();
+        expire(token);
+
+        ResponseEntity<String> denied = http.getForEntity("/internal/expire-reservations", String.class);
+        assertThat(denied.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(reservationStatus(token)).isEqualTo("ACTIVE");
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth("test-secret");
+        ResponseEntity<Map> released = http.exchange("/internal/expire-reservations", HttpMethod.GET,
+                new HttpEntity<>(headers), Map.class);
+        assertThat(released.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(released.getBody()).containsEntry("released", 1);
+        assertThat(reservationStatus(token)).isEqualTo("CANCELLED");
+        assertThat(availableTickets(event)).isEqualTo(2);
+    }
+
+    @Test
+    void healthEndpointIsUpWithRealPostgresAndRedis() {
+        ResponseEntity<String> health = http.getForEntity("/api/actuator/health", String.class);
+
+        assertThat(health.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(health.getBody()).contains("\"UP\"");
+    }
+}

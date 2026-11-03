@@ -1,0 +1,158 @@
+package com.ticketing.integration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
+
+import com.ticketing.domain.Event;
+import com.ticketing.domain.Payment;
+import com.ticketing.domain.PaymentMethod;
+import com.ticketing.domain.PaymentStatus;
+import com.ticketing.dto.PaymentRequest;
+import com.ticketing.exception.BusinessException;
+import com.ticketing.exception.DuplicatePaymentException;
+import com.ticketing.integration.Concurrent.Outcome;
+import com.ticketing.service.PaymentService;
+import com.ticketing.service.ReservationService;
+import java.time.Duration;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+
+/** Garante que uma reserva é cobrada no máximo uma vez, mesmo sob requisições duplicadas ou concorrentes. */
+class PaymentConcurrencyIT extends AbstractIntegrationTest {
+
+    @Autowired
+    ReservationService reservationService;
+    @Autowired
+    PaymentService paymentService;
+
+    private String reserve(Event event, int seatNumber) {
+        return reservationService.createReservation(reservationRequest(event, seat(seatNumber), "buyer@test.com"))
+                .reservationToken();
+    }
+
+    private static PaymentRequest pay(String token, String idempotencyKey) {
+        return new PaymentRequest(token, PaymentMethod.PIX, idempotencyKey);
+    }
+
+    @Test
+    void sameIdempotencyKeyInParallelChargesOnlyOnce() throws Exception {
+        Event event = createEvent(5);
+        String token = reserve(event, 1);
+        String key = UUID.randomUUID().toString();
+
+        List<Outcome<Payment>> results = Concurrent.run(10, i -> () -> paymentService.processPayment(pay(token, key)));
+
+        assertThat(results).filteredOn(Outcome::succeeded).hasSize(1);
+        assertThat(results).filteredOn(o -> !o.succeeded())
+                .hasSize(9)
+                .allSatisfy(o -> assertThat(o.error()).isInstanceOf(DuplicatePaymentException.class));
+
+        assertThat(gateway.attempts()).as("cobranças no gateway").isEqualTo(1);
+        assertThat(count("payments")).isEqualTo(1);
+        assertThat(countWhere("payments", "COMPLETED")).isEqualTo(1);
+        assertThat(ticketStatus(event, seat(1))).isEqualTo("SOLD");
+        assertThat(reservationStatus(token)).isEqualTo("COMPLETED");
+    }
+
+    @Test
+    void differentKeysForTheSameReservationChargeOnlyOnce() throws Exception {
+        Event event = createEvent(5);
+        String token = reserve(event, 1);
+
+        // Cliente que gera uma chave nova a cada clique: a idempotência não protege, o lock da reserva sim.
+        List<Outcome<Payment>> results = Concurrent.run(10,
+                i -> () -> paymentService.processPayment(pay(token, UUID.randomUUID().toString())));
+
+        assertThat(results).filteredOn(Outcome::succeeded).hasSize(1);
+        assertThat(results).filteredOn(o -> !o.succeeded())
+                .hasSize(9)
+                .allSatisfy(o -> assertThat(o.error()).isInstanceOf(BusinessException.class));
+
+        assertThat(gateway.attempts()).as("cobranças no gateway").isEqualTo(1);
+        assertThat(count("payments")).isEqualTo(1);
+        assertThat(ticketStatus(event, seat(1))).isEqualTo("SOLD");
+    }
+
+    @Test
+    void repeatingASettledPaymentIsRejectedWithoutChargingAgain() {
+        Event event = createEvent(5);
+        String token = reserve(event, 1);
+        String key = UUID.randomUUID().toString();
+
+        Payment first = paymentService.processPayment(pay(token, key));
+        assertThat(first.getStatus()).isEqualTo(PaymentStatus.COMPLETED);
+
+        assertThatThrownBy(() -> paymentService.processPayment(pay(token, key)))
+                .isInstanceOf(DuplicatePaymentException.class);
+
+        assertThat(gateway.attempts()).isEqualTo(1);
+        assertThat(count("payments")).isEqualTo(1);
+    }
+
+    @Test
+    void expiredReservationCannotBePaid() {
+        Event event = createEvent(5);
+        String token = reserve(event, 1);
+        expire(token);
+
+        assertThatThrownBy(() -> paymentService.processPayment(pay(token, UUID.randomUUID().toString())))
+                .isInstanceOf(BusinessException.class);
+
+        assertThat(gateway.attempts()).as("gateway nem chegou a ser chamado").isZero();
+        assertThat(count("payments")).isZero();
+    }
+
+    /**
+     * Caracteriza o comportamento ATUAL de uma recusa do gateway: pagamento FAILED registrado e assento
+     * devolvido na hora. Se esse fluxo for alterado (ex.: permitir nova tentativa), ajuste este teste.
+     */
+    @Test
+    void declinedChargeIsRecordedAndReleasesTheSeat() {
+        Event event = createEvent(5);
+        String token = reserve(event, 1);
+        gateway.failNext(1);
+
+        assertThatThrownBy(() -> paymentService.processPayment(pay(token, UUID.randomUUID().toString())))
+                .isInstanceOf(BusinessException.class)
+                .hasMessageContaining("Payment processing failed");
+
+        assertThat(countWhere("payments", "FAILED")).isEqualTo(1);
+        assertThat(reservationStatus(token)).isEqualTo("CANCELLED");
+        assertThat(ticketStatus(event, seat(1))).isEqualTo("AVAILABLE");
+        assertThat(availableTickets(event)).isEqualTo(5);
+    }
+
+    @Test
+    void cancelWhileTheChargeIsInFlightCannotTakeBackAPaidSeat() throws Exception {
+        Event event = createEvent(5);
+        String token = reserve(event, 1);
+        gateway.setDelayMs(600);
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Future<Payment> payment = executor.submit(
+                    () -> paymentService.processPayment(pay(token, UUID.randomUUID().toString())));
+            await().atMost(Duration.ofSeconds(5)).until(() -> gateway.attempts() >= 1);
+
+            // O pagamento está no gateway segurando o lock da reserva; o cancelamento espera e depois
+            // encontra a reserva já COMPLETED, então não pode devolver o assento.
+            reservationService.releaseReservation(token);
+
+            assertThat(payment.get(10, TimeUnit.SECONDS).getStatus()).isEqualTo(PaymentStatus.COMPLETED);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(reservationStatus(token)).isEqualTo("COMPLETED");
+        assertThat(ticketStatus(event, seat(1))).isEqualTo("SOLD");
+        assertThat(availableTickets(event)).isEqualTo(4);
+        assertThat(gateway.attempts()).isEqualTo(1);
+    }
+}

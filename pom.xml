@@ -21,6 +21,9 @@
     <java.version>21</java.version>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     <springdoc.version>2.6.0</springdoc.version>
+    <!-- O Spring Boot 3.3.x traz um Testcontainers antigo, incompatível com Docker Engine 29+
+         ("client version 1.32 is too old"). A 1.21.4 corrige isso. -->
+    <testcontainers.version>1.21.4</testcontainers.version>
   </properties>
 
   <dependencies>
@@ -74,6 +77,12 @@
       <artifactId>spring-boot-starter-test</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- Testes de integração: PostgreSQL real (e Redis via GenericContainer, já incluso no core). -->
+    <dependency>
+      <groupId>org.testcontainers</groupId>
+      <artifactId>postgresql</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
@@ -81,6 +90,12 @@
       <plugin>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-maven-plugin</artifactId>
+      </plugin>
+      <!-- `mvn test` roda só os testes unitários (*Test). Os de integração (*IT, precisam de Docker)
+           rodam em `mvn verify`. Para pular: -DskipITs. As execuções vêm do spring-boot-starter-parent. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-failsafe-plugin</artifactId>
       </plugin>
     </plugins>
   </build>

@@ -57,7 +57,8 @@ O foco do projeto está na aplicação prática de conceitos de **backend, trans
 | Documentação | springdoc-openapi e Swagger UI |
 | Observabilidade | Spring Boot Actuator |
 | Infraestrutura | Docker e Docker Compose |
-| Testes | JUnit e testes automatizados com Maven |
+| Testes | JUnit 5, AssertJ e Testcontainers (PostgreSQL e Redis reais) |
+| CI | GitHub Actions |
 
 ## 🏗️ Arquitetura
 
@@ -156,8 +157,22 @@ As migrações do banco são executadas durante a inicialização, conforme a co
 ### Executar os testes
 
 ```bash
-mvn test
+mvn test      # somente os testes unitários (rápidos, sem Docker)
+mvn verify    # unitários + integração (exige Docker em execução)
 ```
+
+Os testes de integração (`*IT`, em `src/test/java/com/ticketing/integration`) sobem a aplicação inteira contra
+**PostgreSQL e Redis reais** via [Testcontainers](https://testcontainers.com/), com as migrações do Flyway aplicadas.
+Eles disparam dezenas de threads ao mesmo tempo e verificam, direto no banco, as garantias de concorrência:
+
+- um único vencedor quando várias requisições disputam o mesmo assento;
+- o contador de vagas do evento permanece exato (sem overselling nem devolução em dobro);
+- a mesma chave de idempotência, ou chaves diferentes para a mesma reserva, geram uma única cobrança;
+- cancelar uma reserva enquanto o pagamento está no gateway não desfaz um assento já pago;
+- o lock distribuído oferece exclusão mútua e expira sozinho após o lease.
+
+Para rodar só os unitários mesmo com `verify`, use `mvn verify -DskipITs`. O mesmo pipeline roda a cada push e
+pull request no GitHub Actions (`.github/workflows/ci.yml`).
 
 > **Atenção:** se você estiver utilizando um banco de dados criado por uma versão anterior do projeto e precisar recriar o schema do zero, `docker compose down -v` remove também os volumes gerenciados pelo Compose, incluindo os dados persistidos. Utilize esse comando somente se puder descartar esses dados.
 
@@ -301,7 +316,12 @@ ticketing-system/
     │   └── dashboard.png
     └── test/
         └── java/
+            └── com/ticketing/
+                ├── lock/            # testes unitários (store em memória)
+                └── integration/     # testes de integração com Testcontainers (*IT)
 ```
+
+O workflow de CI fica em `.github/workflows/ci.yml`.
 
 *Estrutura ilustrativa. A organização real dos diretórios deve corresponder aos arquivos existentes no repositório.*
 
