@@ -3,6 +3,14 @@
 
 server:
   port: ${PORT:8080}
+  # Atrás de um proxy confiável, use "native" para limitar pelo IP real do cliente.
+  forward-headers-strategy: ${FORWARD_HEADERS_STRATEGY:none}
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: ${COOKIE_SECURE:false}
   shutdown: graceful
 
 spring:
@@ -39,6 +47,12 @@ spring:
     cache: ${THYMELEAF_CACHE:true}
 
 ticketing:
+  limits:
+    active-per-user: ${MAX_ACTIVE_PER_USER:4}
+    active-per-ip: ${MAX_ACTIVE_PER_IP:8}
+    reservation-attempts-per-minute: ${RESERVATION_ATTEMPTS_PER_MINUTE:30}
+    registrations-per-hour: ${REGISTRATIONS_PER_HOUR:5}
+    login-failures-per15-minutes: ${LOGIN_FAILURES_PER_15_MINUTES:10}
   reservation-timeout-minutes: ${RESERVATION_TIMEOUT_MINUTES:10}
   payment-gateway-delay-ms: ${PAYMENT_GATEWAY_DELAY_MS:2000}
   # Espera máxima pela resposta do gateway; depois disso o pagamento fica PENDING.
