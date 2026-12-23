@@ -64,12 +64,6 @@
                     <h2 class="card-title">Reservar assento <span id="selected-seat-label"></span></h2>
                 </header>
                 <div class="card-content stack-md">
-                    <div class="stack-xs">
-                        <label class="label" for="email">E-mail (opcional)</label>
-                        <input class="input" id="email" name="userEmail" type="email" maxlength="255"
-                               placeholder="voce@exemplo.com" th:value="${email}">
-                    </div>
-
                     <div class="alert" role="alert" th:if="${reserveError != null}">
                         <svg th:replace="~{fragments/icons :: alert}"></svg>
                         <div>
@@ -79,7 +73,9 @@
                     </div>
 
                     <div class="row gap-sm wrap">
-                        <button class="btn btn-primary" type="submit">Reservar este assento</button>
+                        <button class="btn btn-primary" type="submit" th:if="${currentUser != null}">Reservar este assento</button>
+                        <a class="btn btn-primary" th:if="${currentUser == null}"
+                           th:href="@{/events/{id}/entrar(id=${event.id})}">Entrar para reservar</a>
                         <button class="btn btn-outline" type="reset" id="clear-selection">Cancelar seleção</button>
                     </div>
                     <p class="muted xsmall">Você terá alguns minutos para concluir o pagamento antes que a reserva expire.</p>
