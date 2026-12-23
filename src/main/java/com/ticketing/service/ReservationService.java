@@ -1,5 +1,8 @@
 package com.ticketing.service;
 
+import com.ticketing.domain.EventStatus;
+import com.ticketing.domain.PaymentStatus;
+import com.ticketing.repository.PaymentRepository;
 import com.ticketing.config.TicketingProperties;
 import com.ticketing.domain.Event;
 import com.ticketing.domain.Reservation;
@@ -45,17 +48,19 @@ public class ReservationService {
     private final TicketRepository tickets;
     private final ReservationRepository reservations;
     private final RedisLockManager locks;
+    private final PaymentRepository payments;
     private final ReservationTokenGenerator tokens;
     private final TransactionTemplate tx;
     private final int timeoutMinutes;
 
     public ReservationService(EventRepository events, TicketRepository tickets, ReservationRepository reservations,
-                              RedisLockManager locks, ReservationTokenGenerator tokens,
+                              RedisLockManager locks, ReservationTokenGenerator tokens, PaymentRepository payments,
                               PlatformTransactionManager transactionManager, TicketingProperties properties) {
         this.events = events;
         this.tickets = tickets;
         this.reservations = reservations;
         this.locks = locks;
+        this.payments = payments;
         this.tokens = tokens;
         this.tx = new TransactionTemplate(transactionManager);
         this.timeoutMinutes = properties.reservationTimeoutMinutes();
@@ -84,6 +89,9 @@ public class ReservationService {
     private ReservationResponse doCreate(CreateReservationRequest request) {
         Event event = events.findByIdForUpdate(request.eventId())
                 .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
+        if (event.getStatus() != EventStatus.PUBLISHED || !event.getStartDateTime().isAfter(now())) {
+            throw new BusinessException("Event is not open for sales");
+        }
         if (event.getAvailableTickets() <= 0) {
             throw new BusinessException("No tickets available for this event");
         }
@@ -124,17 +132,29 @@ public class ReservationService {
                 ticket.getSeatNumber()), now);
     }
 
+    /** Resultado de um pedido de liberação. */
+    public enum ReleaseResult {
+        RELEASED, ALREADY_CANCELLED, NOT_CANCELLED
+    }
+
     /**
-     * Devolve o assento e a vaga do evento e cancela a reserva — se ela ainda estiver ACTIVE.
-     * <b>Deve rodar dentro de uma transação.</b> A reserva é relida já com lock: quem chamou pode ter uma
-     * versão desatualizada (ex.: um pagamento concluiu enquanto o job de expiração esperava).
+     * Devolve o assento e a vaga do evento e cancela a reserva, se ela ainda estiver ACTIVE e não houver
+     * pagamento em aberto. <b>Deve rodar dentro de uma transação.</b> Tudo é relido já com lock.
      */
-    public boolean releaseActiveReservation(ReservationView reservation) {
+    private ReleaseResult release(ReservationView reservation, boolean onlyIfExpired) {
         Event event = events.findByIdForUpdate(reservation.eventId()).orElse(null);
         Ticket ticket = tickets.findByIdForUpdate(reservation.ticketId()).orElse(null);
         Reservation current = reservations.findByIdForUpdate(reservation.id()).orElse(null);
-        if (current == null || current.getStatus() != ReservationStatus.ACTIVE) {
-            return false;
+        if (current == null) {
+            return ReleaseResult.NOT_CANCELLED;
+        }
+        if (current.getStatus() == ReservationStatus.CANCELLED) {
+            return ReleaseResult.ALREADY_CANCELLED;
+        }
+        if (current.getStatus() != ReservationStatus.ACTIVE
+                || (onlyIfExpired && !now().isAfter(current.getExpiresAt()))
+                || payments.existsByReservationIdAndStatus(current.getId(), PaymentStatus.PENDING)) {
+            return ReleaseResult.NOT_CANCELLED;
         }
 
         if (ticket != null) {
@@ -144,21 +164,26 @@ public class ReservationService {
             event.incrementAvailable();
         }
         current.setStatus(ReservationStatus.CANCELLED);
-        return true;
+        return ReleaseResult.RELEASED;
     }
 
-    public void releaseReservation(String token) {
-        ReservationView reservation = getReservationByToken(token);
+    public ReleaseResult releaseReservation(String token) {
+        return releaseWithLock(getReservationByToken(token), false);
+    }
 
-        LockResult<Boolean> result = locks.tryWithLock("reservation:" + token, RELEASE_LOCK,
-                () -> tx.execute(status -> releaseActiveReservation(reservation)));
+    private ReleaseResult releaseWithLock(ReservationView reservation, boolean onlyIfExpired) {
+        String token = reservation.reservationToken();
+        LockResult<ReleaseResult> result = locks.tryWithLock("reservation:" + token, RELEASE_LOCK,
+                () -> tx.execute(status -> release(reservation, onlyIfExpired)));
 
-        // Não conseguir o lock não é erro: quem o segura está mexendo na reserva.
         if (!result.acquired()) {
             log.warn("Reservation {} not released: lock busy", token);
-        } else if (Boolean.TRUE.equals(result.value())) {
+            return ReleaseResult.NOT_CANCELLED;
+        }
+        if (result.value() == ReleaseResult.RELEASED) {
             log.info("Reservation released: {}", token);
         }
+        return result.value();
     }
 
     public int expireReservations() {
@@ -168,8 +193,9 @@ public class ReservationService {
         int released = 0;
         for (ReservationView reservation : expired) {
             try {
-                releaseReservation(reservation.reservationToken());
-                released++;
+                if (releaseWithLock(reservation, true) == ReleaseResult.RELEASED) {
+                    released++;
+                }
             } catch (RuntimeException error) {
                 log.error("Error processing expired reservation: {} ({})", reservation.reservationToken(),
                         error.getMessage());
@@ -189,16 +215,16 @@ public class ReservationService {
             throw new BusinessException("Reservation has expired");
         }
 
-        // Comportamento herdado: a nova expiração é "agora + 5 min" (pode até ser menor que a atual).
-        LocalDateTime expiresAt = now.plusMinutes(CONFIRM_EXTENSION_MINUTES);
-        Boolean updated = tx.execute(status -> reservations.findByIdForUpdate(reservation.id())
-                .filter(current -> current.getStatus() == ReservationStatus.ACTIVE)
+        LocalDateTime proposed = now.plusMinutes(CONFIRM_EXTENSION_MINUTES);
+        LocalDateTime expiresAt = tx.execute(status -> reservations.findByIdForUpdate(reservation.id())
+                .filter(current -> current.getStatus() == ReservationStatus.ACTIVE
+                        && !now().isAfter(current.getExpiresAt()))
                 .map(current -> {
-                    current.setExpiresAt(expiresAt);
-                    return true;
+                    current.extendDeadline(proposed);
+                    return current.getExpiresAt();
                 })
-                .orElse(false));
-        if (!Boolean.TRUE.equals(updated)) {
+                .orElse(null));
+        if (expiresAt == null) {
             throw new BusinessException("Reservation is not active");
         }
 
