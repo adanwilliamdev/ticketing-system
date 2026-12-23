@@ -1,5 +1,6 @@
 package com.ticketing.repository;
 
+import java.time.LocalDateTime;
 import com.ticketing.domain.Event;
 import jakarta.persistence.LockModeType;
 import java.util.List;
@@ -16,6 +17,7 @@ public interface EventRepository extends JpaRepository<Event, Long> {
     Optional<Event> findByIdForUpdate(@Param("id") Long id);
 
     @Query("select e from Event e where e.availableTickets > 0 and e.status = com.ticketing.domain.EventStatus.PUBLISHED "
+            + "and e.startDateTime > :now "
             + "order by e.startDateTime, e.id")
-    List<Event> findAvailable();
+    List<Event> findAvailable(@Param("now") LocalDateTime now);
 }
