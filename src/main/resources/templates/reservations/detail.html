@@ -29,7 +29,7 @@
                     <span class="strong" th:text="${reservation.userEmail}">email</span>
                 </div>
 
-                <div class="row between top-border" th:if="${active and !expired}">
+                <div class="row between top-border" th:if="${active and !expired and !paymentPending}">
                     <div class="countdown row gap-sm small strong" id="countdown"
                          th:attr="data-expires-at=${reservation.expiresAt}"
                          th:classappend="${reservation.timeRemainingSeconds <= 60} ? 'urgent' : ''">
@@ -47,7 +47,7 @@
             <svg th:replace="~{fragments/icons :: alert}"></svg>
             <div>
                 <p class="alert-title">Não foi possível cancelar</p>
-                <p class="alert-text">Tente novamente em instantes.</p>
+                <p class="alert-text">A reserva pode ter um pagamento em andamento ou já ter sido concluída.</p>
             </div>
         </div>
 
@@ -56,6 +56,14 @@
             <div>
                 <p class="alert-title">Reserva cancelada</p>
                 <p class="alert-text">O assento foi liberado para outras pessoas.</p>
+            </div>
+        </div>
+
+        <div class="alert" role="status" th:if="${paymentPending}">
+            <svg th:replace="~{fragments/icons :: clock}"></svg>
+            <div>
+                <p class="alert-title">Pagamento em processamento</p>
+                <p class="alert-text">Aguardando a confirmação da operadora. Atualize a página em alguns minutos.</p>
             </div>
         </div>
 
@@ -76,7 +84,7 @@
             </div>
         </section>
 
-        <section class="card" th:if="${active and !expired}">
+        <section class="card" th:if="${active and !expired and !paymentPending}">
             <header class="card-header"><h2 class="card-title">Pagamento</h2></header>
             <form class="card-content stack-md" id="payment-form" method="post"
                   th:action="@{/reservations/{token}/pay(token=${reservation.reservationToken})}">
