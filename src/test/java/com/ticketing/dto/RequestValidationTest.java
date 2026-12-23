@@ -15,7 +15,7 @@ class RequestValidationTest {
 
     @Test
     void createReservationRequiresEventIdAndSeat() {
-        var violations = validator.validate(new CreateReservationRequest(0L, "", null, null));
+        var violations = validator.validate(new CreateReservationRequest(0L, ""));
 
         assertFalse(violations.isEmpty());
         assertTrue(violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("eventId")));
@@ -24,20 +24,12 @@ class RequestValidationTest {
 
     @Test
     void createReservationRejectsBlankSeat() {
-        assertFalse(validator.validate(new CreateReservationRequest(1L, "   ", null, null)).isEmpty());
+        assertFalse(validator.validate(new CreateReservationRequest(1L, "   ")).isEmpty());
     }
 
     @Test
     void createReservationAcceptsMinimalPayload() {
-        assertTrue(validator.validate(new CreateReservationRequest(1L, "A001", null, null)).isEmpty());
-    }
-
-    @Test
-    void createReservationRejectsInvalidEmail() {
-        var violations = validator.validate(new CreateReservationRequest(1L, "A001", "not-an-email", null));
-
-        assertEquals(1, violations.size());
-        assertEquals("userEmail", violations.iterator().next().getPropertyPath().toString());
+        assertTrue(validator.validate(new CreateReservationRequest(1L, "A001")).isEmpty());
     }
 
     @Test
