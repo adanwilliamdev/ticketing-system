@@ -1,5 +1,6 @@
 package com.ticketing.integration;
 
+import com.ticketing.gateway.GatewayStatus;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
@@ -109,12 +110,8 @@ class PaymentConcurrencyIT extends AbstractIntegrationTest {
         assertThat(count("payments")).isZero();
     }
 
-    /**
-     * Caracteriza o comportamento ATUAL de uma recusa do gateway: pagamento FAILED registrado e assento
-     * devolvido na hora. Se esse fluxo for alterado (ex.: permitir nova tentativa), ajuste este teste.
-     */
     @Test
-    void declinedChargeIsRecordedAndReleasesTheSeat() {
+    void declinedChargeKeepsTheReservationAndAllowsRetry() {
         Event event = createEvent(5);
         String token = reserve(event, 1);
         gateway.failNext(1);
@@ -123,10 +120,38 @@ class PaymentConcurrencyIT extends AbstractIntegrationTest {
                 .isInstanceOf(BusinessException.class)
                 .hasMessageContaining("Payment processing failed");
 
+        assertThat(reservationStatus(token)).isEqualTo("ACTIVE");
+        assertThat(ticketStatus(event, seat(1))).isEqualTo("RESERVED");
+
+        Payment retry = paymentService.processPayment(pay(token, UUID.randomUUID().toString()));
+
+        assertThat(retry.getStatus()).isEqualTo(PaymentStatus.COMPLETED);
         assertThat(countWhere("payments", "FAILED")).isEqualTo(1);
-        assertThat(reservationStatus(token)).isEqualTo("CANCELLED");
-        assertThat(ticketStatus(event, seat(1))).isEqualTo("AVAILABLE");
-        assertThat(availableTickets(event)).isEqualTo(5);
+        assertThat(countWhere("payments", "COMPLETED")).isEqualTo(1);
+        assertThat(ticketStatus(event, seat(1))).isEqualTo("SOLD");
+    }
+
+    @Test
+    void pendingPaymentProtectsTheSeatUntilReconciled() {
+        Event event = createEvent(5);
+        String token = reserve(event, 1);
+        gateway.setDelayMs(9_000); // acima do timeout padrão de 8 s
+
+        Payment payment = paymentService.processPayment(pay(token, UUID.randomUUID().toString()));
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PENDING);
+
+        expire(token);
+        assertThat(reservationService.expireReservations()).isZero();
+        assertThat(reservationService.releaseReservation(token))
+                .isEqualTo(ReservationService.ReleaseResult.NOT_CANCELLED);
+
+        await().atMost(Duration.ofSeconds(5))
+                .until(() -> gateway.findStatus(payment.getPaymentId()) == GatewayStatus.APPROVED);
+        jdbc.update("update payments set created_at = created_at - interval '10 minutes'");
+        assertThat(paymentService.reconcilePendingPayments()).isEqualTo(1);
+
+        assertThat(countWhere("payments", "COMPLETED")).isEqualTo(1);
+        assertThat(ticketStatus(event, seat(1))).isEqualTo("SOLD");
     }
 
     @Test
