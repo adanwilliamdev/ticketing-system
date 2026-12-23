@@ -19,6 +19,7 @@ Aplicação de reserva e venda de ingressos com interface web e API REST. O foco
 
 ## Funcionalidades
 
+- Cadastro e login; cada usuário só acessa as próprias reservas e pagamentos.
 - Catálogo de eventos com busca, ordenação e filtro por categoria.
 - Mapa de assentos por setor, atualizado periodicamente.
 - Reserva temporária com contagem regressiva e uma única extensão de prazo.
@@ -57,7 +58,7 @@ Thymeleaf / API REST → Controllers → Services → Repositories → PostgreSQ
                                         └──→ PaymentGateway (simulado)
 ```
 
-**Stack:** Java 21, Spring Boot 3.3, Spring Data JPA, Flyway, Thymeleaf, PostgreSQL, Redis, JUnit 5 e Testcontainers.
+**Stack:** Java 21, Spring Boot 3.3, Spring Security, Spring Data JPA, Flyway, Thymeleaf, PostgreSQL, Redis, JUnit 5 e Testcontainers.
 
 ## Garantias de consistência
 
@@ -73,10 +74,31 @@ Enquanto houver um pagamento `PENDING`, o assento não é liberado por cancelame
 
 **Gateway real.** Antes de integrar um provedor, configure o timeout do cliente HTTP, envie `paymentId` como chave de idempotência e só retorne `NOT_FOUND` quando houver certeza de que nada foi cobrado. O simulador guarda as aprovações em memória e as perde ao reiniciar.
 
+## Segurança
+
+- **Autenticação.** Login por formulário nas páginas e HTTP Basic na API, que não usa sessão. Senhas com BCrypt. O dono da reserva vem sempre do usuário autenticado.
+- **CSRF.** Ativo em todos os formulários. A API ignora cookies e o endpoint interno usa Bearer token.
+- **Limites.** 4 reservas ativas por usuário e 8 por IP; 30 tentativas de reserva por minuto, 5 cadastros por hora e 10 falhas de login a cada 15 minutos por IP.
+- **Proxy.** Atrás de um proxy confiável, defina `FORWARD_HEADERS_STRATEGY=native`; sem isso, todos os clientes compartilham o mesmo limite de IP. Com HTTPS, defina `COOKIE_SECURE=true`.
+- **Dados pessoais.** O IP do cliente é gravado na reserva. Defina uma política de retenção antes de usar com pessoas reais (LGPD).
+
+Exemplo de uso da API:
+
+```bash
+curl -X POST localhost:8080/api/users -H 'Content-Type: application/json' \
+  -d '{"email":"ana@example.com","password":"uma-senha-longa"}'
+
+curl -u ana@example.com:uma-senha-longa -X POST localhost:8080/api/reservations \
+  -H 'Content-Type: application/json' -d '{"eventId":1,"seatNumber":"A001"}'
+```
+
 ## API
+
+Consultas de eventos e cadastro são públicos; reservas e pagamentos exigem autenticação.
 
 | Método | Endpoint | Descrição |
 |---|---|---|
+| `POST` | `/api/users` | Cria uma conta |
 | `GET` | `/api/events`, `/api/events/{id}` | Consulta de eventos |
 | `GET` | `/api/events/{id}/seats` | Mapa de assentos |
 | `POST` | `/api/reservations` | Cria uma reserva |
@@ -111,7 +133,9 @@ Os testes de integração usam PostgreSQL e Redis reais para exercitar concorrê
 
 ## Limitações e próximos passos
 
-- Não há autenticação, limite de reservas por usuário nem proteção CSRF. **Não exponha a aplicação em produção neste estado.**
+- O cadastro não confirma o e-mail e não há recuperação de senha.
+- Os limites por IP não impedem um ataque distribuído entre muitos endereços.
+- Reservas criadas antes das contas não têm dono e deixam de ser acessíveis.
 - O gateway é simulado; reembolso ainda não foi implementado.
 - Planejados: painel administrativo, compra de vários assentos e ingresso com QR Code.
 - Atualizar o Spring Boot para uma linha com suporte.
