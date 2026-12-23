@@ -25,6 +25,9 @@ public final class ErrorMessages {
                     "Não foi possível processar agora. Tente novamente em instantes."),
             Map.entry("Could not acquire lock for payment processing",
                     "Não foi possível processar o pagamento agora. Tente novamente."),
+            Map.entry("Event is not open for sales", "As vendas para este evento estão encerradas."),
+            Map.entry("Payment already in progress", "Já existe um pagamento em processamento."),
+            Map.entry("Reservation could not be cancelled", "Não foi possível cancelar esta reserva."),
             Map.entry("Payment already processed", "Este pagamento já foi processado."),
             Map.entry("Reservation is no longer active", "A reserva não está mais ativa."));
 
