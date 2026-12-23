@@ -1,5 +1,6 @@
 package com.ticketing.api;
 
+import com.ticketing.exception.BusinessException;
 import com.ticketing.dto.CreateReservationRequest;
 import com.ticketing.dto.ReservationResponse;
 import com.ticketing.service.ReservationService;
@@ -43,7 +44,9 @@ public class ReservationController {
     @DeleteMapping("/{token}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void cancel(@PathVariable("token") String token) {
-        reservations.releaseReservation(token);
+        if (reservations.releaseReservation(token) == ReservationService.ReleaseResult.NOT_CANCELLED) {
+            throw new BusinessException("Reservation could not be cancelled");
+        }
     }
 
     /** Confirma a reserva e estende o prazo para o pagamento. */
