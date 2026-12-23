@@ -1,5 +1,6 @@
 package com.ticketing.integration;
 
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ticketing.domain.Event;
@@ -141,5 +142,43 @@ class ReservationConcurrencyIT extends AbstractIntegrationTest {
         assertThat(ticketStatus(event, seat(1))).isEqualTo("AVAILABLE");
         // Se o assento fosse devolvido duas vezes, aqui haveria 11 vagas num evento de 10.
         assertThat(availableTickets(event)).isEqualTo(10);
+    }
+
+    @Test
+    void deadlineIsExtendedOnlyOnceAndNeverShortened() {
+        Event event = createEvent(2);
+        var created = reservationService.createReservation(reservationRequest(event, seat(1), "a@test.com"));
+        String token = created.reservationToken();
+
+        // Com mais de 5 minutos restantes, confirmar não reduz o prazo.
+        assertThat(reservationService.confirmReservation(token).timeRemainingSeconds()).isGreaterThan(8 * 60);
+
+        jdbc.update("update reservations set expires_at = (now() at time zone 'utc') + interval '1 minute'");
+        assertThat(reservationService.confirmReservation(token).timeRemainingSeconds()).isGreaterThan(4 * 60);
+
+        jdbc.update("update reservations set expires_at = (now() at time zone 'utc') + interval '1 minute'");
+        assertThat(reservationService.confirmReservation(token).timeRemainingSeconds()).isLessThanOrEqualTo(60);
+    }
+
+    @Test
+    void startedEventsDoNotAcceptReservations() {
+        Event event = createEvent(2);
+        jdbc.update("update events set start_date_time = (now() at time zone 'utc') - interval '1 hour'");
+
+        assertThatThrownBy(() -> reservationService.createReservation(
+                reservationRequest(event, seat(1), "a@test.com")))
+                .isInstanceOf(BusinessException.class);
+        assertThat(count("reservations")).isZero();
+    }
+
+    @Test
+    void unpublishedEventsDoNotAcceptReservations() {
+        Event event = createEvent(2);
+        jdbc.update("update events set status = 'DRAFT'");
+
+        assertThatThrownBy(() -> reservationService.createReservation(
+                reservationRequest(event, seat(1), "a@test.com")))
+                .isInstanceOf(BusinessException.class);
+        assertThat(count("reservations")).isZero();
     }
 }
