@@ -29,5 +29,8 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
     @Query("select r from Reservation r where r.id = :id")
     Optional<Reservation> findByIdForUpdate(@Param("id") Long id);
 
+    @Query(VIEW_SELECT + "and r.id = :id")
+    Optional<ReservationView> findViewById(@Param("id") Long id);
+
     boolean existsByTicketIdAndStatus(Long ticketId, ReservationStatus status);
 }
