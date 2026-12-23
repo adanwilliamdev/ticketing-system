@@ -1,5 +1,8 @@
 package com.ticketing.web;
 
+import com.ticketing.security.AccountPrincipal;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import com.ticketing.domain.PaymentMethod;
 import com.ticketing.domain.ReservationStatus;
 import com.ticketing.dto.CreateReservationRequest;
@@ -12,12 +15,10 @@ import com.ticketing.mapper.Mappers;
 import com.ticketing.service.CatalogService;
 import com.ticketing.service.PaymentService;
 import com.ticketing.service.ReservationService;
-import jakarta.validation.ConstraintViolation;
 import jakarta.validation.Validator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
@@ -69,22 +70,19 @@ public class PageController {
     @PostMapping("/events/{id:\\d+}/reserve")
     public String reserve(@PathVariable("id") long id,
                           @RequestParam(name = "seatNumber", required = false) String seatNumber,
-                          @RequestParam(name = "userEmail", required = false) String userEmail,
+                          @AuthenticationPrincipal AccountPrincipal me, HttpServletRequest servletRequest,
                           RedirectAttributes redirect) {
-        String email = userEmail == null || userEmail.isBlank() ? null : userEmail.trim();
         redirect.addFlashAttribute("selectedSeat", seatNumber);
-        redirect.addFlashAttribute("email", email);
 
-        CreateReservationRequest request = new CreateReservationRequest(id, seatNumber, email, null);
-        Set<ConstraintViolation<CreateReservationRequest>> violations = validator.validate(request);
-        if (!violations.isEmpty()) {
-            boolean emailProblem = violations.stream().anyMatch(v -> v.getPropertyPath().toString().equals("userEmail"));
-            redirect.addFlashAttribute("reserveError", emailProblem ? "Informe um e-mail válido." : "Selecione um assento.");
+        CreateReservationRequest request = new CreateReservationRequest(id, seatNumber);
+        if (!validator.validate(request).isEmpty()) {
+            redirect.addFlashAttribute("reserveError", "Selecione um assento.");
             return "redirect:/events/" + id;
         }
 
         try {
-            ReservationResponse reservation = reservations.createReservation(request);
+            ReservationResponse reservation = reservations.createReservation(request, me.userId(),
+                    me.email(), servletRequest.getRemoteAddr());
             return "redirect:/reservations/" + reservation.reservationToken();
         } catch (TicketingException ex) {
             redirect.addFlashAttribute("reserveError", ErrorMessages.translate(ex.getMessage()));
@@ -93,9 +91,11 @@ public class PageController {
     }
 
     @GetMapping("/reservations/{token}")
-    public String reservation(@PathVariable("token") String token, Model model) {
+    public String reservation(@PathVariable("token") String token, @AuthenticationPrincipal AccountPrincipal me,
+                              Model model) {
         ReservationResponse reservation;
         try {
+            reservations.requireOwner(token, me.userId());
             reservation = reservations.getReservationResponseByToken(token);
         } catch (ResourceNotFoundException ex) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage());
@@ -116,8 +116,10 @@ public class PageController {
     public String pay(@PathVariable("token") String token,
                       @RequestParam("paymentMethod") PaymentMethod paymentMethod,
                       @RequestParam("idempotencyKey") String idempotencyKey,
+                      @AuthenticationPrincipal AccountPrincipal me,
                       RedirectAttributes redirect) {
         try {
+            reservations.requireOwner(token, me.userId());
             payments.processPayment(new PaymentRequest(token, paymentMethod, idempotencyKey));
         } catch (TicketingException ex) {
             redirect.addFlashAttribute("paymentError", ErrorMessages.translate(ex.getMessage()));
@@ -126,8 +128,10 @@ public class PageController {
     }
 
     @PostMapping("/reservations/{token}/cancel")
-    public String cancel(@PathVariable("token") String token, RedirectAttributes redirect) {
+    public String cancel(@PathVariable("token") String token, @AuthenticationPrincipal AccountPrincipal me,
+                         RedirectAttributes redirect) {
         try {
+            reservations.requireOwner(token, me.userId());
             boolean refused = reservations.releaseReservation(token)
                     == ReservationService.ReleaseResult.NOT_CANCELLED;
             redirect.addFlashAttribute(refused ? "cancelError" : "cancelled", true);
