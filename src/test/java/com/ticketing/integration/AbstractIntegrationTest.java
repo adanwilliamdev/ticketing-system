@@ -1,5 +1,9 @@
 package com.ticketing.integration;
 
+import com.ticketing.dto.ReservationResponse;
+import com.ticketing.service.ReservationService;
+import org.springframework.data.redis.core.RedisCallback;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import com.ticketing.domain.Event;
 import com.ticketing.domain.EventStatus;
 import com.ticketing.domain.Ticket;
@@ -58,6 +62,8 @@ abstract class AbstractIntegrationTest {
     }
 
     @Autowired
+    protected StringRedisTemplate redis;
+    @Autowired
     protected JdbcTemplate jdbc;
     @Autowired
     protected EventRepository events;
@@ -68,8 +74,13 @@ abstract class AbstractIntegrationTest {
 
     @BeforeEach
     void cleanState() {
-        jdbc.execute("TRUNCATE TABLE payments, reservations, tickets, events RESTART IDENTITY CASCADE");
+        jdbc.execute("TRUNCATE TABLE accounts, payments, reservations, tickets, events RESTART IDENTITY CASCADE");
         gateway.reset();
+        // Zera os contadores de limite entre os testes.
+        redis.execute((RedisCallback<Object>) connection -> {
+            connection.serverCommands().flushDb();
+            return null;
+        });
     }
 
     /** Cria um evento publicado com {@code seats} assentos livres: S001, S002, ... */
@@ -91,7 +102,13 @@ abstract class AbstractIntegrationTest {
     }
 
     protected static CreateReservationRequest reservationRequest(Event event, String seatNumber, String email) {
-        return new CreateReservationRequest(event.getId(), seatNumber, email, null);
+        return new CreateReservationRequest(event.getId(), seatNumber);
+    }
+
+    /** Reserva em nome de um usuário fictício; cada e-mail vale como um usuário e um IP distintos. */
+    protected ReservationResponse reserveAs(ReservationService service, Event event, String seatNumber,
+                                            String email) {
+        return service.createReservation(reservationRequest(event, seatNumber, email), email, email, email);
     }
 
     // ---- consultas diretas ao banco: verificam o estado persistido, não o que o serviço devolveu ----
