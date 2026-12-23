@@ -1,5 +1,8 @@
 package com.ticketing.api;
 
+import com.ticketing.domain.Payment;
+import com.ticketing.domain.PaymentStatus;
+import org.springframework.http.ResponseEntity;
 import com.ticketing.dto.PaymentRequest;
 import com.ticketing.dto.PaymentResponse;
 import com.ticketing.mapper.Mappers;
@@ -29,10 +32,12 @@ public class PaymentController {
     }
 
     @PostMapping
-    @ResponseStatus(HttpStatus.CREATED)
-    public PaymentResponse process(@Valid @RequestBody PaymentRequest body) {
+    public ResponseEntity<PaymentResponse> process(@Valid @RequestBody PaymentRequest body) {
         log.info("Processing payment with idempotency key: {}", body.idempotencyKey());
-        return Mappers.toPaymentResponse(payments.processPayment(body));
+        Payment payment = payments.processPayment(body);
+        // 202: cobrança enviada, resultado ainda não confirmado.
+        HttpStatus status = payment.getStatus() == PaymentStatus.PENDING ? HttpStatus.ACCEPTED : HttpStatus.CREATED;
+        return ResponseEntity.status(status).body(Mappers.toPaymentResponse(payment));
     }
 
     @GetMapping("/idempotency/{key}")
