@@ -34,7 +34,7 @@ class PaymentConcurrencyIT extends AbstractIntegrationTest {
     PaymentService paymentService;
 
     private String reserve(Event event, int seatNumber) {
-        return reservationService.createReservation(reservationRequest(event, seat(seatNumber), "buyer@test.com"))
+        return reserveAs(reservationService, event, seat(seatNumber), "buyer@test.com")
                 .reservationToken();
     }
 
