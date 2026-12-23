@@ -44,6 +44,9 @@ public class Reservation {
     @Column(nullable = false, length = 20)
     private ReservationStatus status;
 
+    @Column(name = "deadline_extended", nullable = false)
+    private boolean deadlineExtended;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
@@ -84,6 +87,14 @@ public class Reservation {
     public String getUserEmail() { return userEmail; }
     public LocalDateTime getExpiresAt() { return expiresAt; }
     public void setExpiresAt(LocalDateTime expiresAt) { this.expiresAt = expiresAt; }
+    /** Estende o prazo uma única vez e nunca o reduz. */
+    public void extendDeadline(LocalDateTime newExpiresAt) {
+        if (!deadlineExtended && newExpiresAt.isAfter(expiresAt)) {
+            expiresAt = newExpiresAt;
+            deadlineExtended = true;
+        }
+    }
+
     public ReservationStatus getStatus() { return status; }
     public void setStatus(ReservationStatus status) { this.status = status; }
 }
