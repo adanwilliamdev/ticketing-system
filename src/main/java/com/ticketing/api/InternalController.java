@@ -1,5 +1,6 @@
 package com.ticketing.api;
 
+import com.ticketing.service.PaymentService;
 import com.ticketing.config.TicketingProperties;
 import com.ticketing.service.ReservationService;
 import java.nio.charset.StandardCharsets;
@@ -21,10 +22,13 @@ import org.springframework.web.bind.annotation.RestController;
 public class InternalController {
 
     private final ReservationService reservations;
+    private final PaymentService payments;
     private final String cronSecret;
 
-    public InternalController(ReservationService reservations, TicketingProperties properties) {
+    public InternalController(ReservationService reservations, PaymentService payments,
+                              TicketingProperties properties) {
         this.reservations = reservations;
+        this.payments = payments;
         this.cronSecret = properties.cronSecret();
     }
 
@@ -34,6 +38,7 @@ public class InternalController {
         if (!authorized(authorization)) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Unauthorized"));
         }
+        payments.reconcilePendingPayments();
         return ResponseEntity.ok(Map.of("released", reservations.expireReservations()));
     }
 
