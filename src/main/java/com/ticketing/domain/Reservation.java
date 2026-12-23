@@ -34,6 +34,9 @@ public class Reservation {
     @Column(name = "user_id", length = 100)
     private String userId;
 
+    @Column(name = "client_ip", length = 64)
+    private String clientIp;
+
     @Column(name = "user_email")
     private String userEmail;
 
@@ -57,12 +60,13 @@ public class Reservation {
     }
 
     public Reservation(String reservationToken, Long eventId, Long ticketId, String userId, String userEmail,
-                       LocalDateTime expiresAt) {
+                       String clientIp, LocalDateTime expiresAt) {
         this.reservationToken = reservationToken;
         this.eventId = eventId;
         this.ticketId = ticketId;
         this.userId = userId;
         this.userEmail = userEmail;
+        this.clientIp = clientIp;
         this.expiresAt = expiresAt;
         this.status = ReservationStatus.ACTIVE;
     }
