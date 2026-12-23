@@ -32,5 +32,13 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
     @Query(VIEW_SELECT + "and r.id = :id")
     Optional<ReservationView> findViewById(@Param("id") Long id);
 
+    long countByUserIdAndStatusAndExpiresAtAfter(String userId, ReservationStatus status, LocalDateTime now);
+
+    long countByClientIpAndStatusAndExpiresAtAfter(String clientIp, ReservationStatus status, LocalDateTime now);
+
+    /** Lock até o fim da transação: impede que requisições paralelas furem o limite de reservas. */
+    @Query(value = "select count(*) from (select pg_advisory_xact_lock(hashtext(:key))) as l", nativeQuery = true)
+    long lockForLimit(@Param("key") String key);
+
     boolean existsByTicketIdAndStatus(Long ticketId, ReservationStatus status);
 }
