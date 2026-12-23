@@ -1,5 +1,7 @@
 package com.ticketing.integration;
 
+import com.ticketing.security.AccountService;
+import org.springframework.http.MediaType;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ticketing.domain.Event;
@@ -28,6 +30,17 @@ class ApiFlowIT extends AbstractIntegrationTest {
     @Autowired
     TestRestTemplate http;
 
+    private static final String PASSWORD = "senha-de-teste";
+
+    /** Cria a conta direto no serviço (sem o limite de cadastro por IP) e devolve um cliente autenticado. */
+    private TestRestTemplate as(String email) {
+        accounts.register(email, PASSWORD);
+        return http.withBasicAuth(email, PASSWORD);
+    }
+
+    @Autowired
+    AccountService accounts;
+
     private static Map<String, Object> reservationBody(Event event, String seat, String email) {
         return Map.of("eventId", event.getId(), "seatNumber", seat, "userEmail", email);
     }
@@ -36,8 +49,10 @@ class ApiFlowIT extends AbstractIntegrationTest {
     void concurrentHttpRequestsForTheSameSeatYieldOneCreatedAndTheRestBadRequest() throws Exception {
         Event event = createEvent(5);
 
+        TestRestTemplate buyer = as("buyer@test.com");
+
         List<Outcome<HttpStatus>> results = Concurrent.run(20, i -> () -> {
-            ResponseEntity<String> response = http.postForEntity("/api/reservations",
+            ResponseEntity<String> response = buyer.postForEntity("/api/reservations",
                     reservationBody(event, seat(1), "user" + i + "@test.com"), String.class);
             return HttpStatus.valueOf(response.getStatusCode().value());
         });
@@ -50,9 +65,10 @@ class ApiFlowIT extends AbstractIntegrationTest {
 
     @Test
     void fullPurchaseFlowReserveThenPayThenIdempotentRetry() {
+        TestRestTemplate buyer = as("buyer@test.com");
         Event event = createEvent(3);
 
-        ResponseEntity<ReservationResponse> reserved = http.postForEntity("/api/reservations",
+        ResponseEntity<ReservationResponse> reserved = buyer.postForEntity("/api/reservations",
                 reservationBody(event, seat(2), "buyer@test.com"), ReservationResponse.class);
         assertThat(reserved.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         String token = reserved.getBody().reservationToken();
@@ -61,41 +77,42 @@ class ApiFlowIT extends AbstractIntegrationTest {
 
         Map<String, Object> payment = Map.of("reservationToken", token, "paymentMethod", "PIX",
                 "idempotencyKey", UUID.randomUUID().toString());
-        ResponseEntity<PaymentResponse> paid = http.postForEntity("/api/payments", payment, PaymentResponse.class);
+        ResponseEntity<PaymentResponse> paid = buyer.postForEntity("/api/payments", payment, PaymentResponse.class);
         assertThat(paid.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(paid.getBody().status()).isEqualTo(PaymentStatus.COMPLETED);
 
         // Reenvio com a mesma chave (ex.: timeout no cliente): 409 e nenhuma cobrança nova.
-        ResponseEntity<String> retry = http.postForEntity("/api/payments", payment, String.class);
+        ResponseEntity<String> retry = buyer.postForEntity("/api/payments", payment, String.class);
         assertThat(retry.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
         assertThat(gateway.attempts()).isEqualTo(1);
 
-        assertThat(http.getForObject("/api/reservations/" + token, ReservationResponse.class).status())
+        assertThat(buyer.getForObject("/api/reservations/" + token, ReservationResponse.class).status())
                 .isEqualTo(ReservationStatus.COMPLETED);
 
-        SeatResponse[] seats = http.getForObject("/api/events/" + event.getId() + "/seats", SeatResponse[].class);
+        SeatResponse[] seats = buyer.getForObject("/api/events/" + event.getId() + "/seats", SeatResponse[].class);
         assertThat(seats).filteredOn(s -> s.seatNumber().equals(seat(2)))
                 .singleElement().extracting(SeatResponse::status).isEqualTo(TicketStatus.SOLD);
 
         // Assento vendido não pode mais ser reservado.
-        ResponseEntity<String> again = http.postForEntity("/api/reservations",
+        ResponseEntity<String> again = buyer.postForEntity("/api/reservations",
                 reservationBody(event, seat(2), "late@test.com"), String.class);
         assertThat(again.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
     }
 
     @Test
     void invalidRequestsAreRejectedWithoutTouchingState() {
+        TestRestTemplate buyer = as("buyer@test.com");
         Event event = createEvent(2);
 
-        ResponseEntity<String> noSeat = http.postForEntity("/api/reservations",
+        ResponseEntity<String> noSeat = buyer.postForEntity("/api/reservations",
                 Map.of("eventId", event.getId(), "userEmail", "a@test.com"), String.class);
         assertThat(noSeat.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
 
-        ResponseEntity<String> unknownEvent = http.postForEntity("/api/reservations",
+        ResponseEntity<String> unknownEvent = buyer.postForEntity("/api/reservations",
                 Map.of("eventId", 999999, "seatNumber", seat(1)), String.class);
         assertThat(unknownEvent.getStatusCode().is4xxClientError()).isTrue();
 
-        ResponseEntity<String> unknownToken = http.getForEntity("/api/reservations/does-not-exist", String.class);
+        ResponseEntity<String> unknownToken = buyer.getForEntity("/api/reservations/does-not-exist", String.class);
         assertThat(unknownToken.getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
 
         assertThat(count("reservations")).isZero();
@@ -105,7 +122,7 @@ class ApiFlowIT extends AbstractIntegrationTest {
     @Test
     void expirationEndpointRequiresTheSecretAndReleasesExpiredReservations() {
         Event event = createEvent(2);
-        String token = http.postForEntity("/api/reservations", reservationBody(event, seat(1), "a@test.com"),
+        String token = as("a@test.com").postForEntity("/api/reservations", reservationBody(event, seat(1), "a@test.com"),
                 ReservationResponse.class).getBody().reservationToken();
         expire(token);
 
@@ -129,5 +146,31 @@ class ApiFlowIT extends AbstractIntegrationTest {
 
         assertThat(health.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(health.getBody()).contains("\"UP\"");
+    }
+
+    @Test
+    void anonymousAndOtherUsersCannotTouchAReservation() {
+        Event event = createEvent(2);
+        assertThat(http.postForEntity("/api/reservations", reservationBody(event, seat(1), "x@test.com"),
+                String.class).getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+
+        String token = as("owner@test.com").postForEntity("/api/reservations",
+                reservationBody(event, seat(1), "owner@test.com"), ReservationResponse.class).getBody()
+                .reservationToken();
+
+        assertThat(as("intruder@test.com").getForEntity("/api/reservations/" + token, String.class)
+                .getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+    }
+
+    @Test
+    void formPostWithoutCsrfTokenIsForbidden() {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_FORM_URLENCODED);
+
+        ResponseEntity<String> response = http.postForEntity("/register",
+                new HttpEntity<>("email=a%40test.com&password=12345678", headers), String.class);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.FORBIDDEN);
+        assertThat(count("accounts")).isZero();
     }
 }
