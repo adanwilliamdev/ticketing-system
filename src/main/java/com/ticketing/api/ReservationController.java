@@ -1,5 +1,9 @@
 package com.ticketing.api;
 
+import com.ticketing.exception.ResourceNotFoundException;
+import com.ticketing.security.AccountPrincipal;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import com.ticketing.exception.BusinessException;
 import com.ticketing.dto.CreateReservationRequest;
 import com.ticketing.dto.ReservationResponse;
@@ -31,19 +35,24 @@ public class ReservationController {
 
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public ReservationResponse create(@Valid @RequestBody CreateReservationRequest body) {
+    public ReservationResponse create(@Valid @RequestBody CreateReservationRequest body,
+                                      @AuthenticationPrincipal AccountPrincipal me, HttpServletRequest request) {
         log.info("Creating reservation for event: {}, seat: {}", body.eventId(), body.seatNumber());
-        return reservations.createReservation(body);
+        return reservations.createReservation(body, me.userId(), me.email(), request.getRemoteAddr());
     }
 
     @GetMapping("/{token}")
-    public ReservationResponse get(@PathVariable("token") String token) {
+    public ReservationResponse get(@PathVariable("token") String token,
+            @AuthenticationPrincipal AccountPrincipal me) {
+        reservations.requireOwner(token, me.userId());
         return reservations.getReservationResponseByToken(token);
     }
 
     @DeleteMapping("/{token}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void cancel(@PathVariable("token") String token) {
+    public void cancel(@PathVariable("token") String token,
+            @AuthenticationPrincipal AccountPrincipal me) {
+        reservations.requireOwner(token, me.userId());
         if (reservations.releaseReservation(token) == ReservationService.ReleaseResult.NOT_CANCELLED) {
             throw new BusinessException("Reservation could not be cancelled");
         }
@@ -51,13 +60,21 @@ public class ReservationController {
 
     /** Confirma a reserva e estende o prazo para o pagamento. */
     @PostMapping("/{token}/confirm")
-    public ReservationResponse confirm(@PathVariable("token") String token) {
+    public ReservationResponse confirm(@PathVariable("token") String token,
+            @AuthenticationPrincipal AccountPrincipal me) {
+        reservations.requireOwner(token, me.userId());
         return reservations.confirmReservation(token);
     }
 
     /** O corpo da resposta é um boolean. */
     @GetMapping("/{token}/validate")
-    public boolean validate(@PathVariable("token") String token) {
+    public boolean validate(@PathVariable("token") String token,
+            @AuthenticationPrincipal AccountPrincipal me) {
+        try {
+            reservations.requireOwner(token, me.userId());
+        } catch (ResourceNotFoundException ex) {
+            return false;
+        }
         return reservations.isReservationValid(token);
     }
 }
