@@ -10,7 +10,7 @@ class DisplayFormatterTest {
 
     private final DisplayFormatter formatter = new DisplayFormatter(new TicketingProperties(
             10, 0, "", "America/Sao_Paulo",
-            new TicketingProperties.Expiration(true, 60_000), new TicketingProperties.Seed(false)));
+            new TicketingProperties.Expiration(true, 60_000), new TicketingProperties.Seed(false), 8_000, 120_000));
 
     @Test
     void formatsCurrencyInBrazilianReais() {
