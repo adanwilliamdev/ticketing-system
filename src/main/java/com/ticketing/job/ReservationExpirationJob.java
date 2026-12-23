@@ -1,5 +1,6 @@
 package com.ticketing.job;
 
+import com.ticketing.service.PaymentService;
 import com.ticketing.service.ReservationService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -19,14 +20,17 @@ public class ReservationExpirationJob {
     private static final Logger log = LoggerFactory.getLogger(ReservationExpirationJob.class);
 
     private final ReservationService reservations;
+    private final PaymentService payments;
 
-    public ReservationExpirationJob(ReservationService reservations) {
+    public ReservationExpirationJob(ReservationService reservations, PaymentService payments) {
         this.reservations = reservations;
+        this.payments = payments;
     }
 
     @Scheduled(fixedDelayString = "${ticketing.expiration.interval-ms:60000}", initialDelay = 0)
     public void run() {
         try {
+            payments.reconcilePendingPayments();
             reservations.expireReservations();
         } catch (RuntimeException error) {
             log.error("Reservation expiration job failed: {}", error.getMessage());
