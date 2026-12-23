@@ -1,5 +1,6 @@
 package com.ticketing.api;
 
+import com.ticketing.exception.TooManyRequestsException;
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.ticketing.dto.ErrorBody;
 import com.ticketing.exception.BusinessException;
@@ -37,6 +38,11 @@ public class ApiExceptionHandler {
     public ResponseEntity<ErrorBody> business(BusinessException ex) {
         log.warn("Business error: {}", ex.getMessage());
         return body(HttpStatus.BAD_REQUEST, ex.getMessage(), null);
+    }
+
+    @ExceptionHandler(TooManyRequestsException.class)
+    public ResponseEntity<ErrorBody> tooMany(TooManyRequestsException ex) {
+        return body(HttpStatus.TOO_MANY_REQUESTS, ex.getMessage(), null);
     }
 
     @ExceptionHandler(DuplicatePaymentException.class)
