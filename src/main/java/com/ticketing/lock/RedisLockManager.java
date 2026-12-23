@@ -15,9 +15,9 @@ import org.springframework.stereotype.Component;
  *   <li>espera até {@code waitMs} para adquirir; se não conseguir, devolve {@code acquired=false};</li>
  *   <li>o lock expira sozinho após {@code leaseMs};</li>
  *   <li>só quem adquiriu consegue liberar (token + compare-and-delete atômico);</li>
- *   <li>é <b>reentrante</b> na mesma thread: o fluxo de pagamento chama a liberação da reserva
- *       segurando o lock {@code reservation:{token}}; sem reentrância essa chamada esperaria
- *       em vão pelo próprio lock.</li>
+ *   <li>é <b>reentrante</b> na mesma thread: uma operação que já segura o lock pode chamar outra que o exija
+ *       sem esperar
+ *       pelo próprio lock.</li>
  * </ul>
  */
 @Component
