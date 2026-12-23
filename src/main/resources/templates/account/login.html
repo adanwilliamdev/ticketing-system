@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/base :: head('Entrar')}"></head>
+<body>
+<div th:replace="~{fragments/base :: header}"></div>
+<main class="container">
+    <section class="card narrow">
+        <header class="card-header"><h1 class="card-title">Entrar</h1></header>
+        <form class="card-content stack-md" method="post" th:action="@{/login}">
+            <div class="alert" role="alert" th:if="${param.error != null}">
+                <p class="alert-text">E-mail ou senha inválidos.</p>
+            </div>
+            <p class="muted small" th:if="${registered}">Conta criada. Entre para continuar.</p>
+            <div class="stack-xs">
+                <label class="label" for="email">E-mail</label>
+                <input class="input" id="email" name="email" type="email" maxlength="255" required
+                       autocomplete="username" th:value="${email}">
+            </div>
+            <div class="stack-xs">
+                <label class="label" for="password">Senha</label>
+                <input class="input" id="password" name="password" type="password" minlength="8" maxlength="72"
+                       required autocomplete="current-password">
+            </div>
+            <button class="btn btn-primary btn-block" type="submit">Entrar</button>
+            <a class="small" th:href="@{/register}">Criar uma conta</a>
+        </form>
+    </section>
+</main>
+</body>
+</html>
