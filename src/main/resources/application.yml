@@ -41,6 +41,10 @@ spring:
 ticketing:
   reservation-timeout-minutes: ${RESERVATION_TIMEOUT_MINUTES:10}
   payment-gateway-delay-ms: ${PAYMENT_GATEWAY_DELAY_MS:2000}
+  # Espera máxima pela resposta do gateway; depois disso o pagamento fica PENDING.
+  payment-gateway-timeout-ms: ${PAYMENT_GATEWAY_TIMEOUT_MS:8000}
+  # Idade mínima de um pagamento PENDING para ser reconciliado (deve ser maior que o timeout).
+  reconciliation-after-ms: ${RECONCILIATION_AFTER_MS:120000}
   # Protege /internal/expire-reservations. Sem valor, o endpoint fica desativado.
   cron-secret: ${CRON_SECRET:}
   # Fuso usado para exibir datas nas páginas.
