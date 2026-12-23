@@ -1,5 +1,8 @@
 package com.ticketing.service;
 
+import com.ticketing.config.LimitProperties;
+import com.ticketing.exception.TooManyRequestsException;
+import com.ticketing.security.RateLimiter;
 import com.ticketing.domain.EventStatus;
 import com.ticketing.domain.PaymentStatus;
 import com.ticketing.repository.PaymentRepository;
@@ -48,6 +51,8 @@ public class ReservationService {
     private final TicketRepository tickets;
     private final ReservationRepository reservations;
     private final RedisLockManager locks;
+    private final RateLimiter limiter;
+    private final LimitProperties limits;
     private final PaymentRepository payments;
     private final ReservationTokenGenerator tokens;
     private final TransactionTemplate tx;
@@ -55,11 +60,14 @@ public class ReservationService {
 
     public ReservationService(EventRepository events, TicketRepository tickets, ReservationRepository reservations,
                               RedisLockManager locks, ReservationTokenGenerator tokens, PaymentRepository payments,
+                              RateLimiter limiter, LimitProperties limits,
                               PlatformTransactionManager transactionManager, TicketingProperties properties) {
         this.events = events;
         this.tickets = tickets;
         this.reservations = reservations;
         this.locks = locks;
+        this.limiter = limiter;
+        this.limits = limits;
         this.payments = payments;
         this.tokens = tokens;
         this.tx = new TransactionTemplate(transactionManager);
@@ -76,17 +84,32 @@ public class ReservationService {
                 .orElseThrow(() -> new ResourceNotFoundException("Reservation not found"));
     }
 
-    public ReservationResponse createReservation(CreateReservationRequest request) {
+    public ReservationResponse createReservation(CreateReservationRequest request, String userId, String email,
+                                                 String clientIp) {
+        if (!limiter.tryAcquire("reserve:" + clientIp, limits.reservationAttemptsPerMinute(), 60)) {
+            throw new TooManyRequestsException("Too many reservation attempts");
+        }
         String lockKey = "event:" + request.eventId() + ":ticket:" + request.seatNumber();
         LockResult<ReservationResponse> result =
-                locks.tryWithLock(lockKey, CREATE_LOCK, () -> tx.execute(status -> doCreate(request)));
+                locks.tryWithLock(lockKey, CREATE_LOCK, () -> tx.execute(status -> doCreate(request, userId, email, clientIp)));
         if (!result.acquired()) {
             throw new BusinessException("Could not acquire lock for seat reservation");
         }
         return result.value();
     }
 
-    private ReservationResponse doCreate(CreateReservationRequest request) {
+    private ReservationResponse doCreate(CreateReservationRequest request, String userId, String email,
+                                         String clientIp) {
+        // Sempre usuário e depois IP, antes dos locks de linha: não há ciclo possível.
+        reservations.lockForLimit("limit:user:" + userId);
+        reservations.lockForLimit("limit:ip:" + clientIp);
+        if (reservations.countByUserIdAndStatusAndExpiresAtAfter(userId, ReservationStatus.ACTIVE, now())
+                >= limits.activePerUser()
+                || reservations.countByClientIpAndStatusAndExpiresAtAfter(clientIp, ReservationStatus.ACTIVE, now())
+                >= limits.activePerIp()) {
+            throw new BusinessException("Active reservation limit reached");
+        }
+
         Event event = events.findByIdForUpdate(request.eventId())
                 .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
         if (event.getStatus() != EventStatus.PUBLISHED || !event.getStartDateTime().isAfter(now())) {
@@ -113,8 +136,9 @@ public class ReservationService {
                 tokens.generate(),
                 event.getId(),
                 ticket.getId(),
-                request.userId(),
-                request.userEmail(),
+                userId,
+                email,
+                clientIp,
                 now.plusMinutes(timeoutMinutes)));
 
         log.info("Reservation created successfully: {}", reservation.getReservationToken());
@@ -202,6 +226,15 @@ public class ReservationService {
             }
         }
         return released;
+    }
+
+    /** Reserva de outro usuário responde como inexistente, para não revelar que existe. */
+    public ReservationView requireOwner(String token, String userId) {
+        ReservationView reservation = getReservationByToken(token);
+        if (!userId.equals(reservation.userId())) {
+            throw new ResourceNotFoundException("Reservation not found");
+        }
+        return reservation;
     }
 
     public ReservationResponse confirmReservation(String token) {
