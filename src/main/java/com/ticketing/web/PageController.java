@@ -102,13 +102,13 @@ public class PageController {
         }
         boolean active = reservation.status() == ReservationStatus.ACTIVE;
         model.addAttribute("reservation", reservation);
+        boolean paymentPending = active && payments.isPaymentPending(token);
         model.addAttribute("active", active);
-        model.addAttribute("expired", active && reservation.timeRemainingSeconds() <= 0);
+        model.addAttribute("paymentPending", paymentPending);
+        model.addAttribute("expired", active && !paymentPending && reservation.timeRemainingSeconds() <= 0);
         model.addAttribute("paymentMethods", PaymentMethod.values());
-        // Uma chave por "sessão de pagamento": após uma falha, a mesma chave é reaproveitada (veja pay()).
-        if (!model.containsAttribute("idempotencyKey")) {
-            model.addAttribute("idempotencyKey", UUID.randomUUID().toString());
-        }
+        // Cada tentativa usa uma chave nova; o banco impede duas cobranças em aberto na mesma reserva.
+        model.addAttribute("idempotencyKey", UUID.randomUUID().toString());
         return "reservations/detail";
     }
 
@@ -121,7 +121,6 @@ public class PageController {
             payments.processPayment(new PaymentRequest(token, paymentMethod, idempotencyKey));
         } catch (TicketingException ex) {
             redirect.addFlashAttribute("paymentError", ErrorMessages.translate(ex.getMessage()));
-            redirect.addFlashAttribute("idempotencyKey", idempotencyKey);
         }
         return "redirect:/reservations/" + token;
     }
@@ -129,8 +128,9 @@ public class PageController {
     @PostMapping("/reservations/{token}/cancel")
     public String cancel(@PathVariable("token") String token, RedirectAttributes redirect) {
         try {
-            reservations.releaseReservation(token);
-            redirect.addFlashAttribute("cancelled", true);
+            boolean refused = reservations.releaseReservation(token)
+                    == ReservationService.ReleaseResult.NOT_CANCELLED;
+            redirect.addFlashAttribute(refused ? "cancelError" : "cancelled", true);
         } catch (TicketingException ex) {
             redirect.addFlashAttribute("cancelError", true);
         }
