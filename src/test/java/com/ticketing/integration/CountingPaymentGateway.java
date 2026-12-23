@@ -1,5 +1,9 @@
 package com.ticketing.integration;
 
+import com.ticketing.gateway.GatewayStatus;
+import com.ticketing.gateway.PaymentDeclinedException;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import com.ticketing.gateway.GatewayCharge;
 import com.ticketing.gateway.PaymentGateway;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -12,6 +16,7 @@ public class CountingPaymentGateway implements PaymentGateway {
 
     private final AtomicInteger attempts = new AtomicInteger();
     private final AtomicInteger pendingFailures = new AtomicInteger();
+    private final Set<String> approved = ConcurrentHashMap.newKeySet();
     private volatile long delayMs = 100;
 
     @Override
@@ -24,8 +29,14 @@ public class CountingPaymentGateway implements PaymentGateway {
             throw new IllegalStateException("Gateway interrupted", e);
         }
         if (pendingFailures.getAndUpdate(n -> n > 0 ? n - 1 : 0) > 0) {
-            throw new IllegalStateException("Card declined");
+            throw new PaymentDeclinedException("Card declined");
         }
+        approved.add(charge.paymentId());
+    }
+
+    @Override
+    public GatewayStatus findStatus(String paymentId) {
+        return approved.contains(paymentId) ? GatewayStatus.APPROVED : GatewayStatus.NOT_FOUND;
     }
 
     /** Quantas vezes o gateway foi chamado (a contagem sobe na entrada, antes da latência). */
@@ -44,6 +55,7 @@ public class CountingPaymentGateway implements PaymentGateway {
 
     public void reset() {
         attempts.set(0);
+        approved.clear();
         pendingFailures.set(0);
         delayMs = 100;
     }
