@@ -1,5 +1,7 @@
 package com.ticketing.gateway;
 
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import com.ticketing.config.TicketingProperties;
 import org.springframework.stereotype.Component;
 
@@ -8,6 +10,8 @@ import org.springframework.stereotype.Component;
 public class SimulatedPaymentGateway implements PaymentGateway {
 
     private final long delayMs;
+    // Memória apenas do simulador: após um reinício, cobranças anteriores aparecem como NOT_FOUND.
+    private final Set<String> approved = ConcurrentHashMap.newKeySet();
 
     public SimulatedPaymentGateway(TicketingProperties properties) {
         this.delayMs = properties.paymentGatewayDelayMs();
@@ -16,6 +20,7 @@ public class SimulatedPaymentGateway implements PaymentGateway {
     @Override
     public void charge(GatewayCharge charge) {
         if (delayMs <= 0) {
+            approved.add(charge.paymentId());
             return;
         }
         try {
@@ -24,5 +29,11 @@ public class SimulatedPaymentGateway implements PaymentGateway {
             Thread.currentThread().interrupt();
             throw new IllegalStateException("Payment gateway call interrupted", e);
         }
+        approved.add(charge.paymentId());
+    }
+
+    @Override
+    public GatewayStatus findStatus(String paymentId) {
+        return approved.contains(paymentId) ? GatewayStatus.APPROVED : GatewayStatus.NOT_FOUND;
     }
 }
