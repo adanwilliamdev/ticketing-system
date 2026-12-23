@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/base :: head('Criar conta')}"></head>
+<body>
+<div th:replace="~{fragments/base :: header}"></div>
+<main class="container">
+    <section class="card narrow">
+        <header class="card-header"><h1 class="card-title">Criar conta</h1></header>
+        <form class="card-content stack-md" method="post" th:action="@{/register}">
+            <div class="alert" role="alert" th:if="${registerError != null}">
+                <p class="alert-text" th:text="${registerError}">Erro</p>
+            </div>
+            <div class="stack-xs">
+                <label class="label" for="email">E-mail</label>
+                <input class="input" id="email" name="email" type="email" maxlength="255" required
+                       autocomplete="username" th:value="${email}">
+            </div>
+            <div class="stack-xs">
+                <label class="label" for="password">Senha</label>
+                <input class="input" id="password" name="password" type="password" minlength="8" maxlength="72"
+                       required autocomplete="new-password">
+            </div>
+            <button class="btn btn-primary btn-block" type="submit">Cadastrar</button>
+            <a class="small" th:href="@{/login}">Já tenho conta</a>
+        </form>
+    </section>
+</main>
+</body>
+</html>
