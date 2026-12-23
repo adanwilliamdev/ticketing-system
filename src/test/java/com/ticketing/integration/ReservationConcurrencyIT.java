@@ -25,8 +25,7 @@ class ReservationConcurrencyIT extends AbstractIntegrationTest {
         Event event = createEvent(10);
 
         List<Outcome<ReservationResponse>> results = Concurrent.run(40,
-                i -> () -> reservationService.createReservation(
-                        reservationRequest(event, seat(1), "user" + i + "@test.com")));
+                i -> () -> reserveAs(reservationService, event, seat(1), "user" + i + "@test.com"));
 
         assertThat(results).filteredOn(Outcome::succeeded).hasSize(1);
         // Quem perde recebe um erro de negócio (HTTP 400), nunca uma exceção inesperada de banco/lock.
@@ -45,8 +44,7 @@ class ReservationConcurrencyIT extends AbstractIntegrationTest {
         Event event = createEvent(50);
 
         List<Outcome<ReservationResponse>> results = Concurrent.run(30,
-                i -> () -> reservationService.createReservation(
-                        reservationRequest(event, seat(i + 1), "user" + i + "@test.com")));
+                i -> () -> reserveAs(reservationService, event, seat(i + 1), "user" + i + "@test.com"));
 
         assertThat(results).allSatisfy(o -> assertThat(o.error()).isNull());
         Set<String> tokens = results.stream().map(o -> o.value().reservationToken()).collect(Collectors.toSet());
@@ -64,8 +62,7 @@ class ReservationConcurrencyIT extends AbstractIntegrationTest {
 
         // 15 threads disputando 5 assentos: 3 threads por assento.
         List<Outcome<ReservationResponse>> results = Concurrent.run(15,
-                i -> () -> reservationService.createReservation(
-                        reservationRequest(event, seat(i % 5 + 1), "user" + i + "@test.com")));
+                i -> () -> reserveAs(reservationService, event, seat(i % 5 + 1), "user" + i + "@test.com"));
 
         assertThat(results).filteredOn(Outcome::succeeded).hasSize(5);
         assertThat(results).filteredOn(o -> !o.succeeded())
@@ -80,7 +77,7 @@ class ReservationConcurrencyIT extends AbstractIntegrationTest {
     void releasedSeatCanBeReservedAgain() {
         Event event = createEvent(3);
 
-        String first = reservationService.createReservation(reservationRequest(event, seat(1), "a@test.com"))
+        String first = reserveAs(reservationService, event, seat(1), "a@test.com")
                 .reservationToken();
         assertThat(availableTickets(event)).isEqualTo(2);
 
@@ -90,7 +87,7 @@ class ReservationConcurrencyIT extends AbstractIntegrationTest {
         assertThat(ticketStatus(event, seat(1))).isEqualTo("AVAILABLE");
         assertThat(availableTickets(event)).isEqualTo(3);
 
-        String second = reservationService.createReservation(reservationRequest(event, seat(1), "b@test.com"))
+        String second = reserveAs(reservationService, event, seat(1), "b@test.com")
                 .reservationToken();
         assertThat(reservationStatus(second)).isEqualTo("ACTIVE");
         assertThat(availableTickets(event)).isEqualTo(2);
@@ -99,11 +96,11 @@ class ReservationConcurrencyIT extends AbstractIntegrationTest {
     @Test
     void expirationReleasesOnlyExpiredReservations() {
         Event event = createEvent(5);
-        String expiredA = reservationService.createReservation(reservationRequest(event, seat(1), "a@test.com"))
+        String expiredA = reserveAs(reservationService, event, seat(1), "a@test.com")
                 .reservationToken();
-        String expiredB = reservationService.createReservation(reservationRequest(event, seat(2), "b@test.com"))
+        String expiredB = reserveAs(reservationService, event, seat(2), "b@test.com")
                 .reservationToken();
-        String stillValid = reservationService.createReservation(reservationRequest(event, seat(3), "c@test.com"))
+        String stillValid = reserveAs(reservationService, event, seat(3), "c@test.com")
                 .reservationToken();
         expire(expiredA);
         expire(expiredB);
@@ -122,7 +119,7 @@ class ReservationConcurrencyIT extends AbstractIntegrationTest {
     @Test
     void cancelAndExpirationRacingNeverGiveBackTheSeatTwice() throws Exception {
         Event event = createEvent(10);
-        String token = reservationService.createReservation(reservationRequest(event, seat(1), "a@test.com"))
+        String token = reserveAs(reservationService, event, seat(1), "a@test.com")
                 .reservationToken();
         expire(token);
         assertThat(availableTickets(event)).isEqualTo(9);
@@ -147,7 +144,7 @@ class ReservationConcurrencyIT extends AbstractIntegrationTest {
     @Test
     void deadlineIsExtendedOnlyOnceAndNeverShortened() {
         Event event = createEvent(2);
-        var created = reservationService.createReservation(reservationRequest(event, seat(1), "a@test.com"));
+        var created = reserveAs(reservationService, event, seat(1), "a@test.com");
         String token = created.reservationToken();
 
         // Com mais de 5 minutos restantes, confirmar não reduz o prazo.
@@ -165,8 +162,7 @@ class ReservationConcurrencyIT extends AbstractIntegrationTest {
         Event event = createEvent(2);
         jdbc.update("update events set start_date_time = (now() at time zone 'utc') - interval '1 hour'");
 
-        assertThatThrownBy(() -> reservationService.createReservation(
-                reservationRequest(event, seat(1), "a@test.com")))
+        assertThatThrownBy(() -> reserveAs(reservationService, event, seat(1), "a@test.com"))
                 .isInstanceOf(BusinessException.class);
         assertThat(count("reservations")).isZero();
     }
@@ -176,9 +172,28 @@ class ReservationConcurrencyIT extends AbstractIntegrationTest {
         Event event = createEvent(2);
         jdbc.update("update events set status = 'DRAFT'");
 
-        assertThatThrownBy(() -> reservationService.createReservation(
-                reservationRequest(event, seat(1), "a@test.com")))
+        assertThatThrownBy(() -> reserveAs(reservationService, event, seat(1), "a@test.com"))
                 .isInstanceOf(BusinessException.class);
         assertThat(count("reservations")).isZero();
+    }
+
+    @Test
+    void parallelRequestsCannotExceedTheActiveLimitPerUser() throws Exception {
+        Event event = createEvent(20);
+
+        Concurrent.run(12, i -> () -> reservationService.createReservation(
+                reservationRequest(event, seat(i + 1), "a@test.com"), "1", "a@test.com", "10.0.0.1"));
+
+        assertThat(countWhere("reservations", "ACTIVE")).isEqualTo(4);
+    }
+
+    @Test
+    void manyAccountsOnTheSameIpShareTheIpLimit() throws Exception {
+        Event event = createEvent(20);
+
+        Concurrent.run(15, i -> () -> reservationService.createReservation(
+                reservationRequest(event, seat(i + 1), "u@test.com"), "user" + i, "u@test.com", "10.0.0.2"));
+
+        assertThat(countWhere("reservations", "ACTIVE")).isEqualTo(8);
     }
 }
