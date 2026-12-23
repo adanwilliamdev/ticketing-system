@@ -87,6 +87,14 @@
       <artifactId>postgresql</artifactId>
       <scope>test</scope>
     </dependency>
+    <!-- Substitui o HttpURLConnection (JDK) no TestRestTemplate. Sem isso, respostas 401 a POSTs
+         com corpo em streaming disparam HttpRetryException ("cannot retry due to server
+         authentication, in streaming mode") antes de o teste conseguir inspecionar o status. -->
+    <dependency>
+      <groupId>org.apache.httpcomponents.client5</groupId>
+      <artifactId>httpclient5</artifactId>
+      <scope>test</scope>
+    </dependency>
   </dependencies>
 
   <build>
