@@ -1,5 +1,8 @@
 package com.ticketing.api;
 
+import com.ticketing.security.AccountPrincipal;
+import com.ticketing.service.ReservationService;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import com.ticketing.domain.Payment;
 import com.ticketing.domain.PaymentStatus;
 import org.springframework.http.ResponseEntity;
@@ -26,13 +29,17 @@ public class PaymentController {
     private static final Logger log = LoggerFactory.getLogger(PaymentController.class);
 
     private final PaymentService payments;
+    private final ReservationService reservations;
 
-    public PaymentController(PaymentService payments) {
+    public PaymentController(PaymentService payments, ReservationService reservations) {
         this.payments = payments;
+        this.reservations = reservations;
     }
 
     @PostMapping
-    public ResponseEntity<PaymentResponse> process(@Valid @RequestBody PaymentRequest body) {
+    public ResponseEntity<PaymentResponse> process(@Valid @RequestBody PaymentRequest body,
+            @AuthenticationPrincipal AccountPrincipal me) {
+        reservations.requireOwner(body.reservationToken(), me.userId());
         log.info("Processing payment with idempotency key: {}", body.idempotencyKey());
         Payment payment = payments.processPayment(body);
         // 202: cobrança enviada, resultado ainda não confirmado.
@@ -41,12 +48,17 @@ public class PaymentController {
     }
 
     @GetMapping("/idempotency/{key}")
-    public PaymentResponse getByIdempotencyKey(@PathVariable("key") String key) {
-        return Mappers.toPaymentResponse(payments.getPaymentByIdempotencyKey(key));
+    public PaymentResponse getByIdempotencyKey(@PathVariable("key") String key,
+            @AuthenticationPrincipal AccountPrincipal me) {
+        Payment payment = payments.getPaymentByIdempotencyKey(key);
+        payments.requireOwner(payment, me.userId());
+        return Mappers.toPaymentResponse(payment);
     }
 
     @GetMapping("/reservation/{token}")
-    public PaymentResponse getByReservation(@PathVariable("token") String token) {
+    public PaymentResponse getByReservation(@PathVariable("token") String token,
+            @AuthenticationPrincipal AccountPrincipal me) {
+        reservations.requireOwner(token, me.userId());
         return Mappers.toPaymentResponse(payments.getPaymentByReservationToken(token));
     }
 }
