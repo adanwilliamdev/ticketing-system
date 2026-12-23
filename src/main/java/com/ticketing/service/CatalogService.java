@@ -1,5 +1,7 @@
 package com.ticketing.service;
 
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import com.ticketing.domain.Event;
 import com.ticketing.domain.Ticket;
 import com.ticketing.exception.ResourceNotFoundException;
@@ -23,7 +25,7 @@ public class CatalogService {
 
     @Transactional(readOnly = true)
     public List<Event> listAvailableEvents() {
-        return events.findAvailable();
+        return events.findAvailable(LocalDateTime.now(ZoneOffset.UTC));
     }
 
     @Transactional(readOnly = true)
