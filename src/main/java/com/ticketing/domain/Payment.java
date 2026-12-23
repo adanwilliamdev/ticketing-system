@@ -29,7 +29,7 @@ public class Payment {
     @Column(name = "idempotency_key", nullable = false, unique = true)
     private String idempotencyKey;
 
-    @Column(name = "reservation_id", nullable = false, unique = true)
+    @Column(name = "reservation_id", nullable = false)
     private Long reservationId;
 
     @Column(name = "ticket_id", nullable = false)
@@ -93,6 +93,16 @@ public class Payment {
     @PreUpdate
     void onUpdate() {
         updatedAt = LocalDateTime.now(ZoneOffset.UTC);
+    }
+
+    public void complete(LocalDateTime when) {
+        this.status = PaymentStatus.COMPLETED;
+        this.completedAt = when;
+    }
+
+    public void fail(String reason) {
+        this.status = PaymentStatus.FAILED;
+        this.failureReason = reason;
     }
 
     public Long getId() { return id; }
