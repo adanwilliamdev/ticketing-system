@@ -240,6 +240,16 @@ public class PaymentService {
                 .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
     }
 
+    /** Garante que o pagamento pertence a uma reserva do usuário. */
+    public void requireOwner(Payment payment, String userId) {
+        boolean owner = reservations.findViewById(payment.getReservationId())
+                .map(r -> userId.equals(r.userId()))
+                .orElse(false);
+        if (!owner) {
+            throw new ResourceNotFoundException("Payment not found");
+        }
+    }
+
     public Payment getPaymentByReservationToken(String token) {
         ReservationView reservation = reservationService.getReservationByToken(token);
         return payments.findFirstByReservationIdOrderByIdDesc(reservation.id())
