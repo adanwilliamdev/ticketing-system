@@ -711,6 +711,18 @@ h1, h2, h3, p { margin: 0; }
   font-weight: 700;
   white-space: nowrap;
 }
+.badge-soldout {
+  position: absolute;
+  top: 0.75rem;
+  left: 0.75rem;
+  padding: 0.25rem 0.7rem;
+  border-radius: 999px;
+  background: #b91c1c;
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
 .badge-primary { background: var(--brand-50); color: var(--brand-700); }
 .badge-secondary { background: var(--muted-bg); color: var(--text-muted); }
 .badge-success { background: var(--success-bg); color: var(--success); }
