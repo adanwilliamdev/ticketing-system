@@ -1,5 +1,6 @@
 package com.ticketing.service;
 
+import com.ticketing.exception.ErrorCode;
 import com.ticketing.config.TicketingProperties;
 import com.ticketing.gateway.GatewayStatus;
 import com.ticketing.gateway.PaymentDeclinedException;
@@ -81,7 +82,7 @@ public class PaymentService {
         LockResult<Payment> result = locks.tryWithLock("payment:" + request.idempotencyKey(), PAYMENT_LOCK,
                 () -> processLocked(request));
         if (!result.acquired()) {
-            throw new BusinessException("Could not acquire lock for payment processing");
+            throw new BusinessException(ErrorCode.PAYMENT_LOCK_BUSY);
         }
         return result.value();
     }
@@ -90,12 +91,12 @@ public class PaymentService {
         // 1. Idempotência: a chave já foi usada?
         if (payments.findByIdempotencyKey(request.idempotencyKey()).isPresent()) {
             log.warn("Duplicate payment attempt detected: {}", request.idempotencyKey());
-            throw new DuplicatePaymentException("Payment already processed");
+            throw new DuplicatePaymentException(ErrorCode.DUPLICATE_PAYMENT);
         }
 
         // 2. A reserva existe, está ativa e não expirou?
         if (!reservationService.isReservationValid(request.reservationToken())) {
-            throw new BusinessException("Invalid or expired reservation");
+            throw new BusinessException(ErrorCode.RESERVATION_INVALID);
         }
         ReservationView reservation = reservationService.getReservationByToken(request.reservationToken());
 
@@ -103,7 +104,7 @@ public class PaymentService {
         LockResult<Payment> inner = locks.tryWithLock("reservation:" + request.reservationToken(), RESERVATION_LOCK,
                 () -> chargeAndSettle(reservation, request));
         if (!inner.acquired()) {
-            throw new BusinessException("Could not acquire lock for reservation");
+            throw new BusinessException(ErrorCode.RESERVATION_LOCK_BUSY);
         }
         return inner.value();
     }
@@ -113,7 +114,7 @@ public class PaymentService {
         // concluído (ou o job de expiração ter cancelado). Sem isso, cobraríamos duas vezes.
         ReservationView reservation = reservationService.getReservationByToken(stale.reservationToken());
         if (reservation.status() != ReservationStatus.ACTIVE || reservation.isExpired(ReservationService.now())) {
-            throw new BusinessException("Invalid or expired reservation");
+            throw new BusinessException(ErrorCode.RESERVATION_INVALID);
         }
 
         String paymentId = UUID.randomUUID().toString();
@@ -131,7 +132,8 @@ public class PaymentService {
         } catch (ExecutionException error) {
             if (error.getCause() instanceof PaymentDeclinedException declined) {
                 settle(paymentId, reservation, false, declined.getMessage());
-                throw new BusinessException("Payment processing failed: " + declined.getMessage());
+                throw new BusinessException(ErrorCode.PAYMENT_DECLINED,
+                        "Payment processing failed: " + declined.getMessage());
             }
             log.error("Unknown gateway result for payment {}", paymentId, error.getCause());
             return pending;
@@ -151,14 +153,14 @@ public class PaymentService {
                                 BigDecimal amount) {
         // Ordem de locks: assento -> reserva (subsequência de evento -> assento -> reserva).
         tickets.findByIdForUpdate(reservation.ticketId())
-                .orElseThrow(() -> new ResourceNotFoundException("Seat not found"));
+                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.SEAT_NOT_FOUND));
         Reservation current = reservations.findByIdForUpdate(reservation.id()).orElse(null);
         if (current == null || current.getStatus() != ReservationStatus.ACTIVE
                 || ReservationService.now().isAfter(current.getExpiresAt())) {
-            throw new BusinessException("Invalid or expired reservation");
+            throw new BusinessException(ErrorCode.RESERVATION_INVALID);
         }
         if (payments.existsByReservationIdAndStatus(reservation.id(), PaymentStatus.PENDING)) {
-            throw new BusinessException("Payment already in progress");
+            throw new BusinessException(ErrorCode.PAYMENT_IN_PROGRESS);
         }
         return insertPayment(paymentId, request, reservation, amount);
     }
@@ -167,11 +169,11 @@ public class PaymentService {
     private Payment settle(String paymentId, ReservationView reservation, boolean approved, String reason) {
         return tx.execute(status -> {
             Ticket ticket = tickets.findByIdForUpdate(reservation.ticketId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Seat not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.SEAT_NOT_FOUND));
             Reservation current = reservations.findByIdForUpdate(reservation.id())
-                    .orElseThrow(() -> new ResourceNotFoundException("Reservation not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.RESERVATION_NOT_FOUND));
             Payment payment = payments.findByPaymentIdForUpdate(paymentId)
-                    .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
+                    .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.PAYMENT_NOT_FOUND));
             if (payment.getStatus() != PaymentStatus.PENDING) {
                 return payment;
             }
@@ -219,6 +221,14 @@ public class PaymentService {
         return payments.existsByReservationIdAndStatus(reservation.id(), PaymentStatus.PENDING);
     }
 
+    /** A tentativa mais recente da reserva foi recusada? */
+    public boolean lastPaymentFailed(String token) {
+        ReservationView reservation = reservationService.getReservationByToken(token);
+        return payments.findFirstByReservationIdOrderByIdDesc(reservation.id())
+                .map(payment -> payment.getStatus() == PaymentStatus.FAILED)
+                .orElse(false);
+    }
+
     private Payment insertPayment(String paymentId, PaymentRequest request, ReservationView reservation,
                                   BigDecimal amount) {
         try {
@@ -229,10 +239,10 @@ public class PaymentService {
             Throwable cause = NestedExceptionUtils.getMostSpecificCause(error);
             String detail = cause.getMessage() == null ? "" : cause.getMessage();
             if (detail.contains("idempotency_key")) {
-                throw new DuplicatePaymentException("Payment already processed");
+                throw new DuplicatePaymentException(ErrorCode.DUPLICATE_PAYMENT);
             }
             if (detail.contains("uk_payments_open_reservation")) {
-                throw new BusinessException("Payment already in progress");
+                throw new BusinessException(ErrorCode.PAYMENT_IN_PROGRESS);
             }
             throw error;
         }
@@ -240,7 +250,7 @@ public class PaymentService {
 
     public Payment getPaymentByIdempotencyKey(String idempotencyKey) {
         return payments.findByIdempotencyKey(idempotencyKey)
-                .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
+                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.PAYMENT_NOT_FOUND));
     }
 
     /** Garante que o pagamento pertence a uma reserva do usuário. */
@@ -249,13 +259,13 @@ public class PaymentService {
                 .map(r -> userId.equals(r.userId()))
                 .orElse(false);
         if (!owner) {
-            throw new ResourceNotFoundException("Payment not found");
+            throw new ResourceNotFoundException(ErrorCode.PAYMENT_NOT_FOUND);
         }
     }
 
     public Payment getPaymentByReservationToken(String token) {
         ReservationView reservation = reservationService.getReservationByToken(token);
         return payments.findFirstByReservationIdOrderByIdDesc(reservation.id())
-                .orElseThrow(() -> new ResourceNotFoundException("Payment not found"));
+                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.PAYMENT_NOT_FOUND));
     }
 }
