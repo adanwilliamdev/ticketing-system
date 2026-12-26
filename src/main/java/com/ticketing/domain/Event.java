@@ -94,14 +94,8 @@ public class Event {
         updatedAt = LocalDateTime.now(ZoneOffset.UTC);
     }
 
-    public void decrementAvailable() {
-        availableTickets--;
-        version++;
-    }
-
-    public void incrementAvailable() {
-        availableTickets++;
-        version++;
+    public void cancel() {
+        status = EventStatus.CANCELLED;
     }
 
     public Long getId() { return id; }
