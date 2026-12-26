@@ -1,15 +1,16 @@
 (function () {
   'use strict';
 
-  // Contagem regressiva calculada no navegador a partir de expiresAt (sem repetir chamadas ao servidor).
+  // Contagem regressiva a partir dos segundos restantes informados pelo servidor. O relógio do navegador só
+  // mede o tempo decorrido, então um relógio adiantado ou atrasado não afeta o resultado.
   var countdown = document.getElementById('countdown');
   var value = document.getElementById('countdown-value');
 
   if (countdown && value) {
-    var expiresAt = new Date(countdown.getAttribute('data-expires-at')).getTime();
+    var deadline = Date.now() + Number(countdown.getAttribute('data-remaining-seconds')) * 1000;
 
     var tick = function () {
-      var remaining = Math.max(0, Math.floor((expiresAt - Date.now()) / 1000));
+      var remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
       var minutes = Math.floor(remaining / 60);
       var seconds = remaining % 60;
       value.textContent = minutes + ':' + (seconds < 10 ? '0' : '') + seconds;
