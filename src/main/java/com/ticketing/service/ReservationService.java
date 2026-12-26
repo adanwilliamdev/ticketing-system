@@ -1,5 +1,6 @@
 package com.ticketing.service;
 
+import com.ticketing.exception.ErrorCode;
 import com.ticketing.config.LimitProperties;
 import com.ticketing.exception.TooManyRequestsException;
 import com.ticketing.security.RateLimiter;
@@ -45,7 +46,7 @@ public class ReservationService {
 
     static final LockOptions CREATE_LOCK = new LockOptions(5_000, 10_000);
     static final LockOptions RELEASE_LOCK = new LockOptions(5_000, 5_000);
-    static final int CONFIRM_EXTENSION_MINUTES = 5;
+    public static final int CONFIRM_EXTENSION_MINUTES = 5;
 
     private final EventRepository events;
     private final TicketRepository tickets;
@@ -81,19 +82,19 @@ public class ReservationService {
 
     public ReservationView getReservationByToken(String token) {
         return reservations.findViewByToken(token)
-                .orElseThrow(() -> new ResourceNotFoundException("Reservation not found"));
+                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.RESERVATION_NOT_FOUND));
     }
 
     public ReservationResponse createReservation(CreateReservationRequest request, String userId, String email,
                                                  String clientIp) {
         if (!limiter.tryAcquire("reserve:" + clientIp, limits.reservationAttemptsPerMinute(), 60)) {
-            throw new TooManyRequestsException("Too many reservation attempts");
+            throw new TooManyRequestsException(ErrorCode.TOO_MANY_RESERVATION_ATTEMPTS);
         }
         String lockKey = "event:" + request.eventId() + ":ticket:" + request.seatNumber();
         LockResult<ReservationResponse> result =
                 locks.tryWithLock(lockKey, CREATE_LOCK, () -> tx.execute(status -> doCreate(request, userId, email, clientIp)));
         if (!result.acquired()) {
-            throw new BusinessException("Could not acquire lock for seat reservation");
+            throw new BusinessException(ErrorCode.SEAT_LOCK_BUSY);
         }
         return result.value();
     }
@@ -107,25 +108,25 @@ public class ReservationService {
                 >= limits.activePerUser()
                 || reservations.countByClientIpAndStatusAndExpiresAtAfter(clientIp, ReservationStatus.ACTIVE, now())
                 >= limits.activePerIp()) {
-            throw new BusinessException("Active reservation limit reached");
+            throw new BusinessException(ErrorCode.RESERVATION_LIMIT_REACHED);
         }
 
         Event event = events.findByIdForUpdate(request.eventId())
-                .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
+                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.EVENT_NOT_FOUND));
         if (event.getStatus() != EventStatus.PUBLISHED || !event.getStartDateTime().isAfter(now())) {
-            throw new BusinessException("Event is not open for sales");
+            throw new BusinessException(ErrorCode.SALES_CLOSED);
         }
         if (event.getAvailableTickets() <= 0) {
-            throw new BusinessException("No tickets available for this event");
+            throw new BusinessException(ErrorCode.SOLD_OUT);
         }
 
         Ticket ticket = tickets.findByEventAndSeatForUpdate(request.eventId(), request.seatNumber())
-                .orElseThrow(() -> new ResourceNotFoundException("Seat not found"));
+                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.SEAT_NOT_FOUND));
         if (ticket.getStatus() != TicketStatus.AVAILABLE) {
-            throw new BusinessException("Seat is not available");
+            throw new BusinessException(ErrorCode.SEAT_UNAVAILABLE);
         }
         if (reservations.existsByTicketIdAndStatus(ticket.getId(), ReservationStatus.ACTIVE)) {
-            throw new BusinessException("Seat already has an active reservation");
+            throw new BusinessException(ErrorCode.SEAT_ALREADY_RESERVED);
         }
 
         LocalDateTime now = now();
@@ -232,7 +233,7 @@ public class ReservationService {
     public ReservationView requireOwner(String token, String userId) {
         ReservationView reservation = getReservationByToken(token);
         if (!userId.equals(reservation.userId())) {
-            throw new ResourceNotFoundException("Reservation not found");
+            throw new ResourceNotFoundException(ErrorCode.RESERVATION_NOT_FOUND);
         }
         return reservation;
     }
@@ -242,10 +243,10 @@ public class ReservationService {
         LocalDateTime now = now();
 
         if (reservation.status() != ReservationStatus.ACTIVE) {
-            throw new BusinessException("Reservation is not active");
+            throw new BusinessException(ErrorCode.RESERVATION_NOT_ACTIVE);
         }
         if (reservation.isExpired(now)) {
-            throw new BusinessException("Reservation has expired");
+            throw new BusinessException(ErrorCode.RESERVATION_EXPIRED);
         }
 
         LocalDateTime proposed = now.plusMinutes(CONFIRM_EXTENSION_MINUTES);
@@ -258,10 +259,15 @@ public class ReservationService {
                 })
                 .orElse(null));
         if (expiresAt == null) {
-            throw new BusinessException("Reservation is not active");
+            throw new BusinessException(ErrorCode.RESERVATION_NOT_ACTIVE);
         }
 
         return Mappers.toReservationResponse(reservation.withExpiresAt(expiresAt), now);
+    }
+
+    /** O prazo só pode ser estendido uma vez. */
+    public boolean isDeadlineExtended(long reservationId) {
+        return reservations.findById(reservationId).map(Reservation::isDeadlineExtended).orElse(false);
     }
 
     public ReservationResponse getReservationResponseByToken(String token) {
