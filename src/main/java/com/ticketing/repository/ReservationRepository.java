@@ -1,5 +1,8 @@
 package com.ticketing.repository;
 
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.transaction.annotation.Transactional;
 import com.ticketing.domain.Reservation;
 import com.ticketing.domain.ReservationStatus;
 import jakarta.persistence.LockModeType;
@@ -22,8 +25,24 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
     Optional<ReservationView> findViewByToken(@Param("token") String token);
 
     @Query(VIEW_SELECT + "and r.status = com.ticketing.domain.ReservationStatus.ACTIVE and r.expiresAt < :now "
+            + "and not exists (select p.id from Payment p where p.reservationId = r.id "
+            + "and p.status = com.ticketing.domain.PaymentStatus.PENDING) "
             + "order by r.expiresAt")
-    List<ReservationView> findExpiredActive(@Param("now") LocalDateTime now);
+    List<ReservationView> findExpiredActive(@Param("now") LocalDateTime now, Pageable page);
+
+    @Query(VIEW_SELECT + "and r.userId = :userId order by r.id desc")
+    List<ReservationView> findViewsByUser(@Param("userId") String userId, Pageable page);
+
+    @Query(VIEW_SELECT + "and r.eventId = :eventId and r.status in :statuses order by r.id")
+    List<ReservationView> findViewsByEvent(@Param("eventId") Long eventId,
+            @Param("statuses") List<ReservationStatus> statuses, Pageable page);
+
+    /** Marca a entrada uma única vez; 0 significa ingresso já usado ou não pago. */
+    @Transactional
+    @Modifying
+    @Query("update Reservation r set r.checkedInAt = :now where r.id = :id and r.checkedInAt is null "
+            + "and r.status = com.ticketing.domain.ReservationStatus.COMPLETED")
+    int checkIn(@Param("id") Long id, @Param("now") LocalDateTime now);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select r from Reservation r where r.id = :id")
