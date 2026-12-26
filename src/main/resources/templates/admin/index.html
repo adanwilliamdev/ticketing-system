@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/base :: head('Painel')}"></head>
+<body>
+<div th:replace="~{fragments/base :: header}"></div>
+<main class="container">
+    <div class="narrow stack-lg">
+        <h1 class="section-title">Painel administrativo</h1>
+        <p class="alert" role="status" th:if="${message}" th:text="${message}">mensagem</p>
+
+        <section class="card"><form class="card-content padded stack-sm" method="post" th:action="@{/admin/check-in}">
+            <h2 class="card-title">Validar ingresso</h2>
+            <label class="label">Código do QR<input class="input" name="code" type="text" required autocomplete="off"></label>
+            <button class="btn btn-primary btn-block" type="submit">Validar entrada</button>
+        </form></section>
+
+        <section class="card" th:if="${!#lists.isEmpty(reviews)}"><div class="card-content padded stack-md">
+            <h2 class="card-title">Pagamentos para revisão</h2>
+            <p class="muted small">Confira a cobrança no provedor antes de decidir.</p>
+            <form class="row between wrap gap-sm" method="post" th:each="p : ${reviews}"
+                  th:action="@{/admin/payments/{id}/resolve(id=${p.paymentId})}">
+                <span class="small" th:text="${p.paymentId} + ' · ' + ${@fmt.currency(p.amount)}">pagamento</span>
+                <span class="row gap-sm">
+                    <button class="btn btn-outline btn-sm" name="approved" value="true">Cobrado</button>
+                    <button class="btn btn-ghost btn-sm" name="approved" value="false">Não cobrado</button>
+                </span>
+            </form>
+        </div></section>
+
+        <section class="card"><form class="card-content padded stack-sm" method="post" th:action="@{/admin/events}">
+            <h2 class="card-title">Novo evento</h2>
+            <label class="label">Nome<input class="input" name="name" type="text" required maxlength="255"></label>
+            <label class="label">Descrição<input class="input" name="description" type="text"></label>
+            <label class="label">Local<input class="input" name="location" type="text" required maxlength="255"></label>
+            <label class="label">Início<input class="input" name="start" type="datetime-local" required ></label>
+            <label class="label">Duração (horas)<input class="input" name="hours" type="number" required min="1" max="240" value="3"></label>
+            <label class="label">Categoria<select class="input" name="category">
+                <option th:each="c : ${categories}" th:value="${c.name()}" th:text="${c.name()}">c</option></select></label>
+            <label class="label">Preço (R$)<input class="input" name="price" type="number" required min="0.01" step="0.01"></label>
+            <label class="label">Fileiras (1 a 26)<input class="input" name="rows" type="number" required min="1" max="26"></label>
+            <label class="label">Assentos por fileira<input class="input" name="seatsPerRow" type="number" required min="1" max="100"></label>
+            <button class="btn btn-primary btn-block" type="submit">Criar evento</button>
+        </form></section>
+
+        <section class="card"><div class="card-content padded stack-md">
+            <h2 class="card-title">Eventos</h2>
+            <div class="row between gap-sm" th:each="e : ${events}">
+                <span><span class="strong" th:text="${e.name}">Evento</span>
+                    <span class="muted small" th:text="${e.status} + ' · ' + ${e.availableTickets} + '/' + ${e.totalCapacity} + ' livres'">status</span></span>
+                <form method="post" th:if="${e.status.name() != 'CANCELLED'}"
+                      th:action="@{/admin/events/{id}/cancel(id=${e.id})}"
+                      onsubmit="return confirm('Cancelar o evento e reembolsar as compras?')">
+                    <button class="btn btn-ghost btn-sm" type="submit">Cancelar</button>
+                </form>
+            </div>
+        </div></section>
+    </div>
+</main>
+</body>
+</html>
