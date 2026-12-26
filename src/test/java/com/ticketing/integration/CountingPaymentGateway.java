@@ -36,6 +36,11 @@ public class CountingPaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public void refund(String paymentId, java.math.BigDecimal amount) {
+        approved.remove(paymentId);
+    }
+
+    @Override
     public GatewayStatus findStatus(String paymentId) {
         if (forcedStatus != null) {
             return forcedStatus;
