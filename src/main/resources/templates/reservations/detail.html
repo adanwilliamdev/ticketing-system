@@ -43,6 +43,21 @@
             </div>
         </section>
 
+        <form id="extend-form" method="post" th:if="${active and !expired and !paymentPending and canExtend}"
+              th:action="@{/reservations/{token}/extend(token=${reservation.reservationToken})}"
+              th:classappend="${reservation.timeRemainingSeconds >= extendThresholdSeconds} ? 'hidden' : ''"
+              th:attr="data-show-below=${extendThresholdSeconds}">
+            <button class="btn btn-outline btn-block" type="submit">Preciso de mais tempo</button>
+        </form>
+
+        <div class="alert" role="alert" th:if="${extendError != null}">
+            <svg th:replace="~{fragments/icons :: alert}"></svg>
+            <div>
+                <p class="alert-title">Não foi possível estender o prazo</p>
+                <p class="alert-text" th:text="${extendError}">Erro</p>
+            </div>
+        </div>
+
         <div class="alert" role="alert" th:if="${cancelError != null}">
             <svg th:replace="~{fragments/icons :: alert}"></svg>
             <div>
@@ -59,11 +74,12 @@
             </div>
         </div>
 
-        <div class="alert" role="status" th:if="${paymentPending}">
+        <div class="alert" role="status" id="payment-pending" th:if="${paymentPending}"
+             th:attr="data-status-url=@{/reservations/{token}/status(token=${reservation.reservationToken})}">
             <svg th:replace="~{fragments/icons :: clock}"></svg>
             <div>
                 <p class="alert-title">Pagamento em processamento</p>
-                <p class="alert-text">Aguardando a confirmação da operadora. Atualize a página em alguns minutos.</p>
+                <p class="alert-text">Aguardando a confirmação da operadora. Esta página se atualiza sozinha.</p>
             </div>
         </div>
 
