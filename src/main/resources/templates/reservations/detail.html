@@ -31,7 +31,7 @@
 
                 <div class="row between top-border" th:if="${active and !expired and !paymentPending}">
                     <div class="countdown row gap-sm small strong" id="countdown"
-                         th:attr="data-expires-at=${reservation.expiresAt}"
+                         th:attr="data-remaining-seconds=${reservation.timeRemainingSeconds}"
                          th:classappend="${reservation.timeRemainingSeconds <= 60} ? 'urgent' : ''">
                         <svg th:replace="~{fragments/icons :: clock}"></svg>
                         <span>Expira em <span id="countdown-value" th:text="${@fmt.countdown(reservation.timeRemainingSeconds)}">10:00</span></span>
