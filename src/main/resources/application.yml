@@ -55,6 +55,8 @@ ticketing:
     login-failures-per15-minutes: ${LOGIN_FAILURES_PER_15_MINUTES:10}
   reservation-timeout-minutes: ${RESERVATION_TIMEOUT_MINUTES:10}
   payment-gateway-delay-ms: ${PAYMENT_GATEWAY_DELAY_MS:2000}
+  # Só para o gateway simulado: APPROVE, DECLINE ou TIMEOUT.
+  payment-simulator-mode: ${PAYMENT_SIMULATOR_MODE:APPROVE}
   # Espera máxima pela resposta do gateway; depois disso o pagamento fica PENDING.
   payment-gateway-timeout-ms: ${PAYMENT_GATEWAY_TIMEOUT_MS:8000}
   # Idade mínima de um pagamento PENDING para ser reconciliado (deve ser maior que o timeout).
