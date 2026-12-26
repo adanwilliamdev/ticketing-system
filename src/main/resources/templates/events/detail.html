@@ -30,7 +30,7 @@
         </section>
 
         <form id="seat-form" class="stack-lg" method="post" th:action="@{/events/{id}/reserve(id=${event.id})}"
-              th:attr="data-seats-url=@{/api/events/{id}/seats(id=${event.id})}">
+              th:attr="data-seats-url=@{/api/events/{id}/seats/status(id=${event.id})}">
             <section class="card">
                 <header class="card-header"><h2 class="card-title">Assentos</h2></header>
                 <div class="card-content stack-lg">
