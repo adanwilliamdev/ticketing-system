@@ -15,4 +15,7 @@ public interface PaymentGateway {
 
     /** Consulta usada na reconciliação de pagamentos pendentes. */
     GatewayStatus findStatus(String paymentId);
+
+    /** Estorno total. Deve ser idempotente por {@code paymentId}; lança exceção se não for confirmado. */
+    void refund(String paymentId, java.math.BigDecimal amount);
 }
