@@ -6,7 +6,7 @@ services:
       POSTGRES_PASSWORD: ticketing_pass
       POSTGRES_DB: ticketing_db
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -17,8 +17,11 @@ services:
 
   redis:
     image: redis:7-alpine
+    command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:-ticketing_redis}"]
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:-ticketing_redis}
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -36,10 +39,17 @@ services:
       DB_USER: ticketing_user
       DB_PASSWORD: ticketing_pass
       REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-ticketing_redis}
+      TICKET_SECRET: ${TICKET_SECRET:-somente-para-desenvolvimento-local}
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
+      REGISTRATIONS_PER_HOUR: ${REGISTRATIONS_PER_HOUR:-5}
+      RESERVATION_ATTEMPTS_PER_MINUTE: ${RESERVATION_ATTEMPTS_PER_MINUTE:-30}
+      MAX_ACTIVE_PER_IP: ${MAX_ACTIVE_PER_IP:-8}
       SEED_ENABLED: "true"
       PAYMENT_SIMULATOR_MODE: ${PAYMENT_SIMULATOR_MODE:-APPROVE}
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     depends_on:
       postgres:
         condition: service_healthy
