@@ -3,6 +3,7 @@ package com.ticketing.service;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import com.ticketing.domain.Event;
+import com.ticketing.domain.EventStatus;
 import com.ticketing.domain.Ticket;
 import com.ticketing.exception.ResourceNotFoundException;
 import com.ticketing.repository.EventRepository;
@@ -30,7 +31,10 @@ public class CatalogService {
 
     @Transactional(readOnly = true)
     public Event getEvent(long eventId) {
-        return events.findById(eventId).orElseThrow(() -> new ResourceNotFoundException("Event not found"));
+        // Rascunhos respondem como inexistentes, para não revelar eventos ainda não publicados.
+        return events.findById(eventId)
+                .filter(event -> event.getStatus() != EventStatus.DRAFT)
+                .orElseThrow(() -> new ResourceNotFoundException("Event not found"));
     }
 
     @Transactional(readOnly = true)
