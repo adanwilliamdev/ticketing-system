@@ -1,5 +1,6 @@
 package com.ticketing.security;
 
+import com.ticketing.exception.ErrorCode;
 import com.ticketing.domain.Account;
 import com.ticketing.exception.BusinessException;
 import com.ticketing.repository.AccountRepository;
@@ -26,12 +27,12 @@ public class AccountService implements UserDetailsService {
     public void register(String email, String password) {
         // BCrypt considera no máximo 72 bytes.
         if (password.getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw new BusinessException("Password is too long");
+            throw new BusinessException(ErrorCode.PASSWORD_TOO_LONG);
         }
         try {
             accounts.saveAndFlush(new Account(normalize(email), encoder.encode(password)));
         } catch (DataIntegrityViolationException error) {
-            throw new BusinessException("Email already registered");
+            throw new BusinessException(ErrorCode.EMAIL_ALREADY_REGISTERED);
         }
     }
 
