@@ -1,5 +1,6 @@
 package com.ticketing.gateway;
 
+import org.springframework.beans.factory.annotation.Value;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import com.ticketing.config.TicketingProperties;
@@ -13,21 +14,34 @@ public class SimulatedPaymentGateway implements PaymentGateway {
     // Memória apenas do simulador: após um reinício, cobranças anteriores aparecem como NOT_FOUND.
     private final Set<String> approved = ConcurrentHashMap.newKeySet();
 
-    public SimulatedPaymentGateway(TicketingProperties properties) {
-        this.delayMs = properties.paymentGatewayDelayMs();
+    /** Comportamento das cobranças, para demonstrar os fluxos de erro. */
+    public enum Mode {
+        APPROVE, DECLINE, TIMEOUT
+    }
+
+    private final Mode mode;
+
+    public SimulatedPaymentGateway(TicketingProperties properties,
+                                   @Value("${ticketing.payment-simulator-mode:APPROVE}") Mode mode) {
+        this.mode = mode;
+        // TIMEOUT responde depois do limite de espera: o pagamento fica PENDING até a reconciliação.
+        this.delayMs = mode == Mode.TIMEOUT
+                ? properties.paymentGatewayTimeoutMs() + 2_000
+                : properties.paymentGatewayDelayMs();
     }
 
     @Override
     public void charge(GatewayCharge charge) {
-        if (delayMs <= 0) {
-            approved.add(charge.paymentId());
-            return;
+        if (delayMs > 0) {
+            try {
+                Thread.sleep(delayMs);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Payment gateway call interrupted", e);
+            }
         }
-        try {
-            Thread.sleep(delayMs);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new IllegalStateException("Payment gateway call interrupted", e);
+        if (mode == Mode.DECLINE) {
+            throw new PaymentDeclinedException("Card declined (simulated)");
         }
         approved.add(charge.paymentId());
     }
