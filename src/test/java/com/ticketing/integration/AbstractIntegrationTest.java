@@ -40,7 +40,9 @@ import org.springframework.boot.resttestclient.autoconfigure.AutoConfigureTestRe
         properties = {
                 "ticketing.expiration.enabled=false",
                 "ticketing.seed.enabled=false",
-                "ticketing.cron-secret=test-secret"
+                "ticketing.cron-secret=test-secret",
+                "ticketing.seat-cache-ms=0",
+                "ticketing.ticket-secret=test-ticket-secret"
         })
 @Import(TestGatewayConfig.class)
 @AutoConfigureTestRestTemplate
@@ -56,6 +58,7 @@ abstract class AbstractIntegrationTest {
 
     @DynamicPropertySource
     static void infrastructure(DynamicPropertyRegistry registry) {
+        registry.add("spring.data.redis.password", () -> "");
         registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
