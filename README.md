@@ -1,7 +1,7 @@
 # EventHub · Ticketing System
 
 [![Java](https://img.shields.io/badge/Java-21-ED8B00?logo=openjdk&logoColor=white)](https://openjdk.org/)
-[![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.3-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
+[![Spring Boot](https://img.shields.io/badge/Spring_Boot-4.1-6DB33F?logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-15-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)](https://redis.io/)
 
@@ -58,7 +58,7 @@ Thymeleaf / API REST → Controllers → Services → Repositories → PostgreSQ
                                         └──→ PaymentGateway (simulado)
 ```
 
-**Stack:** Java 21, Spring Boot 3.3, Spring Security, Spring Data JPA, Flyway, Thymeleaf, PostgreSQL, Redis, JUnit 5 e Testcontainers.
+**Stack:** Java 21, Spring Boot 4.1, Spring Security, Spring Data JPA, Flyway, Thymeleaf, PostgreSQL, Redis, JUnit 5 e Testcontainers.
 
 ## Garantias de consistência
 
@@ -138,7 +138,6 @@ Os testes de integração usam PostgreSQL e Redis reais para exercitar concorrê
 - Reservas criadas antes das contas não têm dono e deixam de ser acessíveis.
 - O gateway é simulado; reembolso ainda não foi implementado.
 - Planejados: painel administrativo, compra de vários assentos e ingresso com QR Code.
-- Atualizar o Spring Boot para uma linha com suporte.
 
 ## Licença
 
