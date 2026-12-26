@@ -58,6 +58,9 @@ public class Payment {
     @Column(name = "completed_at")
     private LocalDateTime completedAt;
 
+    @Column(name = "review_required", nullable = false)
+    private boolean reviewRequired;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
@@ -104,6 +107,16 @@ public class Payment {
         this.status = PaymentStatus.FAILED;
         this.failureReason = reason;
     }
+
+    public void refund() {
+        this.status = PaymentStatus.REFUNDED;
+    }
+
+    public void requireReview() {
+        this.reviewRequired = true;
+    }
+
+    public boolean isReviewRequired() { return reviewRequired; }
 
     public Long getId() { return id; }
     public String getPaymentId() { return paymentId; }
