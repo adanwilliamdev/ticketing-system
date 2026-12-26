@@ -74,6 +74,7 @@ public class SecurityConfig {
                         .requestMatchers("/", "/login", "/register", "/error", "/css/**", "/js/**", "/favicon.ico",
                                 "/docs", "/swagger-ui/**", "/api-docs/**", "/internal/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/events/{id}").permitAll()
+                        .requestMatchers("/admin", "/admin/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .formLogin(form -> form.loginPage("/login").usernameParameter("email").permitAll())
                 .logout(logout -> logout.logoutSuccessUrl("/"))
