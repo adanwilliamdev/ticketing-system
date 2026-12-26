@@ -24,7 +24,10 @@ Aplicação de reserva e venda de ingressos com interface web e API REST. O foco
 - Mapa de assentos por setor, atualizado periodicamente.
 - Reserva temporária com contagem regressiva e uma única extensão de prazo.
 - Pagamento simulado, com nova tentativa após recusa.
-- Reconciliação automática de pagamentos sem resposta.
+- Reconciliação automática de pagamentos sem resposta, com revisão manual dos que ficam presos.
+- "Meus ingressos" e ingresso com QR Code assinado.
+- Painel em `/admin`: criar e cancelar eventos (com reembolso), validar ingressos e resolver pagamentos. Defina `ADMIN_EMAIL` e `ADMIN_PASSWORD`.
+- Teste de carga com k6 em [`load/reserve.js`](load/reserve.js).
 - API REST documentada com OpenAPI/Swagger e health check com Actuator.
 
 ## Início rápido
@@ -62,7 +65,7 @@ Thymeleaf / API REST → Controllers → Services → Repositories → PostgreSQ
 
 ## Garantias de consistência
 
-**Assentos.** Lock distribuído no Redis, `SELECT ... FOR UPDATE` em ordem fixa (evento, assento, reserva) e índice único para uma só reserva ativa por assento. Só eventos publicados e ainda não iniciados aceitam reservas.
+**Assentos.** Lock distribuído no Redis, `SELECT ... FOR UPDATE` em ordem fixa (assento, reserva, evento) e índice único para uma só reserva ativa por assento. Só eventos publicados e ainda não iniciados aceitam reservas.
 
 **Pagamentos.** O fluxo tem três etapas:
 
@@ -78,7 +81,7 @@ Enquanto houver um pagamento `PENDING`, o assento não é liberado por cancelame
 
 - **Autenticação.** Login por formulário nas páginas e HTTP Basic na API, que não usa sessão. Senhas com BCrypt. O dono da reserva vem sempre do usuário autenticado.
 - **CSRF.** Ativo em todos os formulários. A API ignora cookies e o endpoint interno usa Bearer token.
-- **Limites.** 4 reservas ativas por usuário e 8 por IP; 30 tentativas de reserva por minuto, 5 cadastros por hora e 10 falhas de login a cada 15 minutos por IP.
+- **Limites.** 4 reservas ativas por usuário e 8 por IP; 30 tentativas de reserva por minuto, 5 cadastros por hora e 10 falhas de login a cada 15 minutos por IP (30 por conta).
 - **Proxy.** Atrás de um proxy confiável, defina `FORWARD_HEADERS_STRATEGY=native`; sem isso, todos os clientes compartilham o mesmo limite de IP. Com HTTPS, defina `COOKIE_SECURE=true`.
 - **Dados pessoais.** O IP do cliente é gravado na reserva. Defina uma política de retenção antes de usar com pessoas reais (LGPD).
 
@@ -106,7 +109,7 @@ Consultas de eventos e cadastro são públicos; reservas e pagamentos exigem aut
 | `GET` / `DELETE` | `/api/reservations/{token}` | Consulta ou cancela |
 | `POST` | `/api/reservations/{token}/confirm` | Estende o prazo (uma vez) |
 | `GET` | `/api/reservations/{token}/validate` | Verifica a validade |
-| `POST` | `/api/payments` | `201` concluído, `202` em processamento |
+| `POST` | `/api/payments` | `201` concluído, `202` em processamento; repetir a chave devolve o mesmo resultado |
 | `GET` | `/api/payments/idempotency/{key}` | Consulta pela chave |
 | `GET` | `/api/payments/reservation/{token}` | Última tentativa da reserva |
 | `GET` / `POST` | `/internal/expire-reservations` | Reconcilia e expira (Bearer `CRON_SECRET`) |
@@ -138,9 +141,10 @@ Os testes de integração usam PostgreSQL e Redis reais para exercitar concorrê
 - O cadastro não confirma o e-mail e não há recuperação de senha.
 - Os limites por IP não impedem um ataque distribuído entre muitos endereços.
 - Reservas criadas antes das contas não têm dono e deixam de ser acessíveis.
-- O gateway é simulado; reembolso ainda não foi implementado.
-- Planejados: painel administrativo, compra de vários assentos e ingresso com QR Code.
+- O gateway é simulado, inclusive o reembolso.
+- O check-in recebe o código digitado ou lido por leitor USB; não usa a câmera.
+- Planejados: compra de vários assentos e mapa em tempo real (SSE).
 
 ## Licença
 
-Este projeto ainda não define uma licença.
+Distribuído sob a licença [MIT](LICENSE).
