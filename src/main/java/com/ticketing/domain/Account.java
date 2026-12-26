@@ -21,6 +21,17 @@ public class Account {
     @Column(name = "password_hash", nullable = false, length = 100)
     private String passwordHash;
 
+    @Column(nullable = false, length = 10)
+    private String role = "USER";
+
+    public static Account admin(String email, String passwordHash) {
+        Account account = new Account(email, passwordHash);
+        account.role = "ADMIN";
+        return account;
+    }
+
+    public String getRole() { return role; }
+
     protected Account() {
     }
 
