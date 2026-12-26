@@ -1,5 +1,6 @@
 package com.ticketing.web;
 
+import com.ticketing.exception.ErrorCode;
 import com.ticketing.security.AccountPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -27,6 +28,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
@@ -49,7 +51,7 @@ public class PageController {
 
     @GetMapping("/")
     public String home(Model model) {
-        model.addAttribute("events", catalog.listAvailableEvents().stream().map(Mappers::toEventResponse).toList());
+        model.addAttribute("events", catalog.listUpcomingEvents().stream().map(Mappers::toEventResponse).toList());
         return "events/list";
     }
 
@@ -85,7 +87,7 @@ public class PageController {
                     me.email(), servletRequest.getRemoteAddr());
             return "redirect:/reservations/" + reservation.reservationToken();
         } catch (TicketingException ex) {
-            redirect.addFlashAttribute("reserveError", ErrorMessages.translate(ex.getMessage()));
+            redirect.addFlashAttribute("reserveError", ErrorMessages.translate(ex.code()));
             return "redirect:/events/" + id;
         }
     }
@@ -106,10 +108,42 @@ public class PageController {
         model.addAttribute("active", active);
         model.addAttribute("paymentPending", paymentPending);
         model.addAttribute("expired", active && !paymentPending && reservation.timeRemainingSeconds() <= 0);
+        model.addAttribute("canExtend", active
+                && !reservations.isDeadlineExtended(reservations.getReservationByToken(token).id()));
+        model.addAttribute("extendThresholdSeconds", ReservationService.CONFIRM_EXTENSION_MINUTES * 60);
+        // Recusa descoberta depois, pela reconciliação: não há mensagem flash para mostrar.
+        if (active && !model.containsAttribute("paymentError") && payments.lastPaymentFailed(token)) {
+            model.addAttribute("paymentError", ErrorMessages.translate(ErrorCode.PAYMENT_DECLINED));
+        }
         model.addAttribute("paymentMethods", PaymentMethod.values());
         // Cada tentativa usa uma chave nova; o banco impede duas cobranças em aberto na mesma reserva.
         model.addAttribute("idempotencyKey", UUID.randomUUID().toString());
         return "reservations/detail";
+    }
+
+    /** Consultado pela página enquanto há pagamento em processamento. */
+    @GetMapping("/reservations/{token}/status")
+    @ResponseBody
+    public Map<String, Boolean> paymentStatus(@PathVariable("token") String token,
+                                              @AuthenticationPrincipal AccountPrincipal me) {
+        try {
+            reservations.requireOwner(token, me.userId());
+        } catch (ResourceNotFoundException ex) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage());
+        }
+        return Map.of("pending", payments.isPaymentPending(token));
+    }
+
+    @PostMapping("/reservations/{token}/extend")
+    public String extend(@PathVariable("token") String token, @AuthenticationPrincipal AccountPrincipal me,
+                         RedirectAttributes redirect) {
+        try {
+            reservations.requireOwner(token, me.userId());
+            reservations.confirmReservation(token);
+        } catch (TicketingException ex) {
+            redirect.addFlashAttribute("extendError", ErrorMessages.translate(ex.code()));
+        }
+        return "redirect:/reservations/" + token;
     }
 
     @PostMapping("/reservations/{token}/pay")
@@ -122,7 +156,7 @@ public class PageController {
             reservations.requireOwner(token, me.userId());
             payments.processPayment(new PaymentRequest(token, paymentMethod, idempotencyKey));
         } catch (TicketingException ex) {
-            redirect.addFlashAttribute("paymentError", ErrorMessages.translate(ex.getMessage()));
+            redirect.addFlashAttribute("paymentError", ErrorMessages.translate(ex.code()));
         }
         return "redirect:/reservations/" + token;
     }
