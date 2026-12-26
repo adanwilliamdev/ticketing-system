@@ -155,6 +155,23 @@ class PaymentConcurrencyIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void paymentStillProcessingAtTheGatewayStaysPending() {
+        Event event = createEvent(5);
+        String token = reserve(event, 1);
+        gateway.setDelayMs(9_000); // acima do timeout padrão de 8 s
+
+        Payment payment = paymentService.processPayment(pay(token, UUID.randomUUID().toString()));
+        assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PENDING);
+
+        gateway.forceStatus(GatewayStatus.PENDING);
+        jdbc.update("update payments set created_at = created_at - interval '10 minutes'");
+
+        assertThat(paymentService.reconcilePendingPayments()).isZero();
+        assertThat(countWhere("payments", "PENDING")).isEqualTo(1);
+        assertThat(ticketStatus(event, seat(1))).isEqualTo("RESERVED");
+    }
+
+    @Test
     void cancelWhileTheChargeIsInFlightCannotTakeBackAPaidSeat() throws Exception {
         Event event = createEvent(5);
         String token = reserve(event, 1);
