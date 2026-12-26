@@ -50,6 +50,9 @@ public class Reservation {
     @Column(name = "deadline_extended", nullable = false)
     private boolean deadlineExtended;
 
+    @Column(name = "checked_in_at", insertable = false, updatable = false)
+    private LocalDateTime checkedInAt;
+
     @Column(name = "created_at")
     private LocalDateTime createdAt;
 
