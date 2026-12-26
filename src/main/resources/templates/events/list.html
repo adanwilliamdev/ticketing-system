@@ -72,6 +72,7 @@
                             <svg th:replace="~{fragments/icons :: ticket}"></svg>
                         </div>
                         <span class="badge-price" th:text="${@fmt.currency(event.price)}">R$ 0,00</span>
+                        <span class="badge-soldout" th:if="${event.availableTickets == 0}">Esgotado</span>
                     </div>
                     <div class="card-content">
                         <h2 class="card-title" th:text="${event.name}">Evento</h2>
@@ -84,13 +85,13 @@
                                 <span class="icon-wrap"><svg th:replace="~{fragments/icons :: pin}"></svg></span>
                                 <span th:text="${event.location}">local</span>
                             </li>
-                            <li>
+                            <li th:if="${event.availableTickets > 0}">
                                 <span class="icon-wrap"><svg th:replace="~{fragments/icons :: ticket}"></svg></span>
                                 <span th:text="${event.availableTickets} + ' ingressos disponíveis'">0 ingressos disponíveis</span>
                             </li>
                         </ul>
                         <span class="btn btn-primary btn-block">
-              <span>Ver Assentos</span>
+              <span th:text="${event.availableTickets > 0 ? 'Ver Assentos' : 'Ver mapa'}">Ver Assentos</span>
               <svg th:replace="~{fragments/icons :: arrow-right}"></svg>
             </span>
                     </div>
