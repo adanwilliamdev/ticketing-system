@@ -37,9 +37,14 @@ spring:
   data:
     redis:
       host: ${REDIS_HOST:localhost}
+      password: ${REDIS_PASSWORD:ticketing_redis}
       port: ${REDIS_PORT:6379}
       timeout: 2s
       connect-timeout: 2s
+  task:
+    scheduling:
+      pool:
+        size: 2
   web:
     locale: pt_BR
     locale-resolver: fixed
@@ -53,6 +58,7 @@ ticketing:
     reservation-attempts-per-minute: ${RESERVATION_ATTEMPTS_PER_MINUTE:30}
     registrations-per-hour: ${REGISTRATIONS_PER_HOUR:5}
     login-failures-per15-minutes: ${LOGIN_FAILURES_PER_15_MINUTES:10}
+    login-failures-per-account-per15-minutes: ${LOGIN_FAILURES_PER_ACCOUNT_PER_15_MINUTES:30}
   reservation-timeout-minutes: ${RESERVATION_TIMEOUT_MINUTES:10}
   payment-gateway-delay-ms: ${PAYMENT_GATEWAY_DELAY_MS:2000}
   # Só para o gateway simulado: APPROVE, DECLINE ou TIMEOUT.
@@ -61,6 +67,15 @@ ticketing:
   payment-gateway-timeout-ms: ${PAYMENT_GATEWAY_TIMEOUT_MS:8000}
   # Idade mínima de um pagamento PENDING para ser reconciliado (deve ser maior que o timeout).
   reconciliation-after-ms: ${RECONCILIATION_AFTER_MS:120000}
+  # Pagamento PENDING há mais que isso vai para revisão manual.
+  payment-review-after-ms: ${PAYMENT_REVIEW_AFTER_MS:1800000}
+  # Cache do mapa de assentos; 0 desliga.
+  seat-cache-ms: ${SEAT_CACHE_MS:3000}
+  # Assina os códigos dos ingressos.
+  ticket-secret: ${TICKET_SECRET:}
+  admin:
+    email: ${ADMIN_EMAIL:}
+    password: ${ADMIN_PASSWORD:}
   # Protege /internal/expire-reservations. Sem valor, o endpoint fica desativado.
   cron-secret: ${CRON_SECRET:}
   # Fuso usado para exibir datas nas páginas.
