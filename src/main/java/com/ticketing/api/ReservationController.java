@@ -1,5 +1,6 @@
 package com.ticketing.api;
 
+import com.ticketing.exception.ErrorCode;
 import com.ticketing.exception.ResourceNotFoundException;
 import com.ticketing.security.AccountPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
@@ -54,7 +55,7 @@ public class ReservationController {
             @AuthenticationPrincipal AccountPrincipal me) {
         reservations.requireOwner(token, me.userId());
         if (reservations.releaseReservation(token) == ReservationService.ReleaseResult.NOT_CANCELLED) {
-            throw new BusinessException("Reservation could not be cancelled");
+            throw new BusinessException(ErrorCode.CANCEL_REFUSED);
         }
     }
 
