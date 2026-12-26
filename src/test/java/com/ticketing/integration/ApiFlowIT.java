@@ -108,9 +108,9 @@ class ApiFlowIT extends AbstractIntegrationTest {
         assertThat(paid.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(paid.getBody().status()).isEqualTo(PaymentStatus.COMPLETED);
 
-        // Reenvio com a mesma chave (ex.: timeout no cliente): 409 e nenhuma cobrança nova.
+        // Reenvio com a mesma chave (ex.: timeout no cliente): mesmo resultado e nenhuma cobrança nova.
         ResponseEntity<String> retry = buyer.postForEntity("/api/payments", payment, String.class);
-        assertThat(retry.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(retry.getStatusCode()).isEqualTo(HttpStatus.CREATED);
         assertThat(gateway.attempts()).isEqualTo(1);
 
         assertThat(buyer.getForObject("/api/reservations/" + token, ReservationResponse.class).status())
