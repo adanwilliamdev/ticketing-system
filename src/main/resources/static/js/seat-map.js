@@ -31,15 +31,15 @@
     if (!seatsUrl || document.hidden) return;
     fetch(seatsUrl, { headers: { Accept: 'application/json' } })
       .then(function (response) { return response.ok ? response.json() : null; })
-      .then(function (seats) {
-        if (!seats) return;
-        seats.forEach(function (seat) {
-          var input = form.querySelector('input[data-seat="' + seat.seatNumber.replace(/"/g, '\\"') + '"]');
-          if (!input) return;
-          var available = seat.status === 'AVAILABLE';
+      .then(function (unavailable) {
+        if (!unavailable) return;
+        // Quem não está na resposta está livre.
+        form.querySelectorAll('input[data-seat]').forEach(function (input) {
+          var status = unavailable[input.getAttribute('data-seat')] || 'AVAILABLE';
+          var available = status === 'AVAILABLE';
           input.disabled = !available;
           if (!available && input.checked) input.checked = false;
-          input.nextElementSibling.className = 'seat-face seat-' + seat.status.toLowerCase();
+          input.nextElementSibling.className = 'seat-face seat-' + status.toLowerCase();
         });
         updateLabel();
       })
