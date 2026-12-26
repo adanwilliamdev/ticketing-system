@@ -10,5 +10,6 @@ public record LimitProperties(
         @DefaultValue("8") int activePerIp,
         @DefaultValue("30") int reservationAttemptsPerMinute,
         @DefaultValue("5") int registrationsPerHour,
-        @DefaultValue("10") int loginFailuresPer15Minutes) {
+        @DefaultValue("10") int loginFailuresPer15Minutes,
+        @DefaultValue("30") int loginFailuresPerAccountPer15Minutes) {
 }
