@@ -1,5 +1,10 @@
 package com.ticketing.service;
 
+import com.ticketing.repository.EventRepository;
+import com.ticketing.domain.Event;
+import com.ticketing.domain.EventStatus;
+import org.springframework.beans.factory.annotation.Value;
+import java.util.List;
 import com.ticketing.exception.ErrorCode;
 import com.ticketing.config.TicketingProperties;
 import com.ticketing.gateway.GatewayStatus;
@@ -61,12 +66,17 @@ public class PaymentService {
     private final TransactionTemplate tx;
     private final long gatewayTimeoutMs;
     private final long reconciliationAfterMs;
+    private final long reviewAfterMs;
+    private final EventRepository events;
     private final ExecutorService gatewayCalls = Executors.newVirtualThreadPerTaskExecutor();
 
     public PaymentService(ReservationService reservationService, ReservationRepository reservations,
                           TicketRepository tickets, PaymentRepository payments, RedisLockManager locks,
                           PaymentGateway gateway, PlatformTransactionManager transactionManager,
-                          TicketingProperties properties) {
+                          TicketingProperties properties, EventRepository events,
+                          @Value("${ticketing.payment-review-after-ms:1800000}") long reviewAfterMs) {
+        this.events = events;
+        this.reviewAfterMs = reviewAfterMs;
         this.reservationService = reservationService;
         this.reservations = reservations;
         this.tickets = tickets;
@@ -88,10 +98,10 @@ public class PaymentService {
     }
 
     private Payment processLocked(PaymentRequest request) {
-        // 1. Idempotência: a chave já foi usada?
-        if (payments.findByIdempotencyKey(request.idempotencyKey()).isPresent()) {
-            log.warn("Duplicate payment attempt detected: {}", request.idempotencyKey());
-            throw new DuplicatePaymentException(ErrorCode.DUPLICATE_PAYMENT);
+        // 1. Idempotência: a mesma requisição repetida recebe o resultado original.
+        Payment previous = payments.findByIdempotencyKey(request.idempotencyKey()).orElse(null);
+        if (previous != null) {
+            return replay(previous, request);
         }
 
         // 2. A reserva existe, está ativa e não expirou?
@@ -107,6 +117,22 @@ public class PaymentService {
             throw new BusinessException(ErrorCode.RESERVATION_LOCK_BUSY);
         }
         return inner.value();
+    }
+
+    private Payment replay(Payment previous, PaymentRequest request) {
+        boolean sameRequest = reservations.findViewById(previous.getReservationId())
+                .map(r -> r.reservationToken().equals(request.reservationToken()))
+                .orElse(false)
+                && previous.getPaymentMethod() == request.paymentMethod();
+        if (!sameRequest) {
+            log.warn("Idempotency key reused with a different request: {}", request.idempotencyKey());
+            throw new DuplicatePaymentException(ErrorCode.DUPLICATE_PAYMENT);
+        }
+        if (previous.getStatus() == PaymentStatus.FAILED) {
+            throw new BusinessException(ErrorCode.PAYMENT_DECLINED,
+                    "Payment processing failed: " + previous.getFailureReason());
+        }
+        return previous;
     }
 
     private Payment chargeAndSettle(ReservationView stale, PaymentRequest request) {
@@ -155,6 +181,9 @@ public class PaymentService {
         tickets.findByIdForUpdate(reservation.ticketId())
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.SEAT_NOT_FOUND));
         Reservation current = reservations.findByIdForUpdate(reservation.id()).orElse(null);
+        if (events.findById(reservation.eventId()).map(Event::getStatus).orElse(null) == EventStatus.CANCELLED) {
+            throw new BusinessException(ErrorCode.SALES_CLOSED);
+        }
         if (current == null || current.getStatus() != ReservationStatus.ACTIVE
                 || ReservationService.now().isAfter(current.getExpiresAt())) {
             throw new BusinessException(ErrorCode.RESERVATION_INVALID);
@@ -199,7 +228,7 @@ public class PaymentService {
                 ReservationView reservation = reservations.findViewById(payment.getReservationId()).orElseThrow();
                 LockResult<Payment> result = locks.tryWithLock("reservation:" + reservation.reservationToken(),
                         RESERVATION_LOCK, () -> {
-                            GatewayStatus outcome = gateway.findStatus(payment.getPaymentId());
+                            GatewayStatus outcome = queryStatus(payment.getPaymentId());
                             if (outcome == GatewayStatus.PENDING) {
                                 return payment;
                             }
@@ -208,12 +237,95 @@ public class PaymentService {
                         });
                 if (result.acquired() && result.value().getStatus() != PaymentStatus.PENDING) {
                     resolved++;
+                    continue;
                 }
             } catch (RuntimeException error) {
                 log.error("Could not reconcile payment {}", payment.getPaymentId(), error);
             }
+            flagIfStuck(payment);
         }
         return resolved;
+    }
+
+    private GatewayStatus queryStatus(String paymentId) {
+        GatewayStatus status = await(gatewayCalls.submit(() -> gateway.findStatus(paymentId)));
+        return status == null ? GatewayStatus.PENDING : status;
+    }
+
+    /** Espera a resposta do gateway por no máximo o timeout configurado. */
+    private <T> T await(Future<T> call) {
+        try {
+            return call.get(gatewayTimeoutMs, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException error) {
+            call.cancel(true);
+            throw new IllegalStateException("Gateway timeout", error);
+        } catch (ExecutionException error) {
+            throw new IllegalStateException("Gateway error", error.getCause());
+        } catch (InterruptedException error) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while calling gateway", error);
+        }
+    }
+
+    /**
+     * Pendente há tempo demais: sinaliza para revisão humana. O assento NÃO é liberado sozinho, porque a
+     * cobrança ainda pode ter sido feita. A reconciliação continua tentando.
+     */
+    private void flagIfStuck(Payment payment) {
+        if (payment.isReviewRequired()
+                || payment.getCreatedAt().isAfter(ReservationService.now().minus(Duration.ofMillis(reviewAfterMs)))) {
+            return;
+        }
+        tx.executeWithoutResult(status -> payments.findByPaymentIdForUpdate(payment.getPaymentId())
+                .filter(current -> current.getStatus() == PaymentStatus.PENDING)
+                .ifPresent(current -> {
+                    current.requireReview();
+                    log.error("ALERT: payment {} still pending, manual review required", current.getPaymentId());
+                }));
+    }
+
+    public List<Payment> paymentsUnderReview() {
+        return payments.findByStatusAndReviewRequiredTrue(PaymentStatus.PENDING);
+    }
+
+    /** Decisão manual de um administrador, depois de conferir a cobrança no painel do provedor. */
+    public void resolveManually(String paymentId, boolean approved) {
+        Payment payment = payments.findByPaymentId(paymentId)
+                .filter(Payment::isReviewRequired)
+                .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.PAYMENT_NOT_FOUND));
+        ReservationView reservation = reservations.findViewById(payment.getReservationId()).orElseThrow();
+        LockResult<Payment> result = locks.tryWithLock("reservation:" + reservation.reservationToken(),
+                RESERVATION_LOCK, () -> settle(paymentId, reservation, approved, "Manual review"));
+        if (!result.acquired()) {
+            throw new BusinessException(ErrorCode.RESERVATION_LOCK_BUSY);
+        }
+    }
+
+    /** Estorna a compra de um evento cancelado e encerra a reserva. Seguro para repetir. */
+    public boolean refund(ReservationView reservation) {
+        LockResult<Boolean> result = locks.tryWithLock("reservation:" + reservation.reservationToken(),
+                RESERVATION_LOCK, () -> {
+                    Payment payment = payments.findFirstByReservationIdOrderByIdDesc(reservation.id())
+                            .filter(p -> p.getStatus() == PaymentStatus.COMPLETED)
+                            .orElse(null);
+                    if (payment == null) {
+                        return false;
+                    }
+                    await(gatewayCalls.submit(() -> {
+                        gateway.refund(payment.getPaymentId(), payment.getAmount());
+                        return true;
+                    }));
+                    tx.executeWithoutResult(status -> {
+                        Ticket ticket = tickets.findByIdForUpdate(reservation.ticketId()).orElseThrow();
+                        Reservation current = reservations.findByIdForUpdate(reservation.id()).orElseThrow();
+                        payments.findByPaymentIdForUpdate(payment.getPaymentId()).orElseThrow().refund();
+                        ticket.changeStatus(TicketStatus.CANCELLED);
+                        current.setStatus(ReservationStatus.CANCELLED);
+                    });
+                    log.info("Payment {} refunded", payment.getPaymentId());
+                    return true;
+                });
+        return result.acquired() && result.value();
     }
 
     public boolean isPaymentPending(String token) {
