@@ -7,7 +7,7 @@
   <parent>
     <groupId>org.springframework.boot</groupId>
     <artifactId>spring-boot-starter-parent</artifactId>
-    <version>3.3.5</version>
+    <version>4.1.4</version>
     <relativePath/>
   </parent>
 
@@ -20,16 +20,13 @@
   <properties>
     <java.version>21</java.version>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-    <springdoc.version>2.6.0</springdoc.version>
-    <!-- O Spring Boot 3.3.x traz um Testcontainers antigo, incompatível com Docker Engine 29+
-         ("client version 1.32 is too old"). A 1.21.4 corrige isso. -->
-    <testcontainers.version>1.21.4</testcontainers.version>
+    <springdoc.version>3.2.1</springdoc.version>
   </properties>
 
   <dependencies>
     <dependency>
       <groupId>org.springframework.boot</groupId>
-      <artifactId>spring-boot-starter-web</artifactId>
+      <artifactId>spring-boot-starter-webmvc</artifactId>
     </dependency>
     <dependency>
       <groupId>org.springframework.boot</groupId>
@@ -57,8 +54,8 @@
     </dependency>
 
     <dependency>
-      <groupId>org.flywaydb</groupId>
-      <artifactId>flyway-core</artifactId>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-starter-flyway</artifactId>
     </dependency>
     <dependency>
       <groupId>org.flywaydb</groupId>
@@ -84,7 +81,18 @@
     <!-- Testes de integração: PostgreSQL real (e Redis via GenericContainer, já incluso no core). -->
     <dependency>
       <groupId>org.testcontainers</groupId>
-      <artifactId>postgresql</artifactId>
+      <artifactId>testcontainers-postgresql</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <!-- TestRestTemplate agora fica em módulo próprio. -->
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-resttestclient</artifactId>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.springframework.boot</groupId>
+      <artifactId>spring-boot-restclient</artifactId>
       <scope>test</scope>
     </dependency>
     <!-- Substitui o HttpURLConnection (JDK) no TestRestTemplate. Sem isso, respostas 401 a POSTs
