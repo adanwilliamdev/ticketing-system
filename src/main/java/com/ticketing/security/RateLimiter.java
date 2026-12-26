@@ -19,6 +19,15 @@ public class RateLimiter {
             """,
             Long.class);
 
+    private static final DefaultRedisScript<Long> REFUND = new DefaultRedisScript<>(
+            """
+            if tonumber(redis.call("get", KEYS[1]) or "0") > 0 then
+              return redis.call("decr", KEYS[1])
+            end
+            return 0
+            """,
+            Long.class);
+
     private final StringRedisTemplate redis;
 
     public RateLimiter(StringRedisTemplate redis) {
@@ -35,8 +44,8 @@ public class RateLimiter {
         return count == null ? 0 : count;
     }
 
-    public long current(String key) {
-        String value = redis.opsForValue().get("rate:" + key);
-        return value == null ? 0 : Long.parseLong(value);
+    /** Devolve uma tentativa contada (ex.: login bem-sucedido), sem criar chave nem renovar a janela. */
+    public void refund(String key) {
+        redis.execute(REFUND, List.of("rate:" + key));
     }
 }
