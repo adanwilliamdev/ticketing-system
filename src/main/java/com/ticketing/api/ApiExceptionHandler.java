@@ -1,7 +1,7 @@
 package com.ticketing.api;
 
 import com.ticketing.exception.TooManyRequestsException;
-import com.fasterxml.jackson.databind.JsonMappingException;
+import tools.jackson.databind.DatabindException;
 import com.ticketing.dto.ErrorBody;
 import com.ticketing.exception.BusinessException;
 import com.ticketing.exception.DuplicatePaymentException;
@@ -64,8 +64,8 @@ public class ApiExceptionHandler {
     public ResponseEntity<ErrorBody> unreadable(HttpMessageNotReadableException ex) {
         String field = "body";
         String message = "Malformed JSON request";
-        if (ex.getCause() instanceof JsonMappingException mapping && !mapping.getPath().isEmpty()) {
-            field = mapping.getPath().get(mapping.getPath().size() - 1).getFieldName();
+        if (ex.getCause() instanceof DatabindException mapping && !mapping.getPath().isEmpty()) {
+            field = mapping.getPath().get(mapping.getPath().size() - 1).getPropertyName();
             message = "Invalid value";
         }
         return body(HttpStatus.BAD_REQUEST, "Validation failed", Map.of(String.valueOf(field), message));
