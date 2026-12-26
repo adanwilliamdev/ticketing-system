@@ -15,7 +15,7 @@ Aplicação de reserva e venda de ingressos com interface web e API REST. O foco
 |---|---|---|
 | ![Mapa de assentos](docs/screenshots/assentos.png) | ![Reserva](docs/screenshots/reserva.png) | ![Pagamento recusado](docs/screenshots/pagamento-recusado.png) |
 
-<sub>As três telas acima são prévias montadas com o CSS do projeto e dados de exemplo. Para substituir por capturas da aplicação em execução, use <code>scripts/capturar_prints.py</code>.</sub>
+<sub>As três telas acima são prévias montadas com o CSS do projeto e dados de exemplo.</sub>
 
 ## Funcionalidades
 
@@ -101,6 +101,7 @@ Consultas de eventos e cadastro são públicos; reservas e pagamentos exigem aut
 | `POST` | `/api/users` | Cria uma conta |
 | `GET` | `/api/events`, `/api/events/{id}` | Consulta de eventos |
 | `GET` | `/api/events/{id}/seats` | Mapa de assentos |
+| `GET` | `/api/events/{id}/seats/status` | Só os assentos ocupados (com ETag) |
 | `POST` | `/api/reservations` | Cria uma reserva |
 | `GET` / `DELETE` | `/api/reservations/{token}` | Consulta ou cancela |
 | `POST` | `/api/reservations/{token}/confirm` | Estende o prazo (uma vez) |
@@ -117,6 +118,7 @@ Todas as variáveis estão em [`.env.example`](.env.example).
 | Variável | Padrão | Finalidade |
 |---|---|---|
 | `RESERVATION_TIMEOUT_MINUTES` | `10` | Duração da reserva |
+| `PAYMENT_SIMULATOR_MODE` | `APPROVE` | Gateway simulado: `APPROVE`, `DECLINE` ou `TIMEOUT` |
 | `PAYMENT_GATEWAY_TIMEOUT_MS` | `8000` | Espera máxima pelo gateway |
 | `RECONCILIATION_AFTER_MS` | `120000` | Idade mínima para reconciliar; maior que o timeout |
 | `EXPIRATION_JOB_ENABLED` | `true` | Job de reconciliação e expiração |
