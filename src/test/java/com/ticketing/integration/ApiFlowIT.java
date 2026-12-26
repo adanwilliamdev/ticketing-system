@@ -17,7 +17,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.boot.resttestclient.TestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -43,6 +43,17 @@ class ApiFlowIT extends AbstractIntegrationTest {
 
     private static Map<String, Object> reservationBody(Event event, String seat, String email) {
         return Map.of("eventId", event.getId(), "seatNumber", seat, "userEmail", email);
+    }
+
+    @Test
+    void draftEventsAreNotVisible() {
+        Event event = createEvent(2);
+        jdbc.update("update events set status = 'DRAFT'");
+
+        for (String path : List.of("/api/events/" + event.getId(), "/api/events/" + event.getId() + "/seats",
+                "/events/" + event.getId())) {
+            assertThat(http.getForEntity(path, String.class).getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+        }
     }
 
     @Test
