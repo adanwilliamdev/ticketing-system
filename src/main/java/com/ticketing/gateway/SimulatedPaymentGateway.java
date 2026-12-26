@@ -47,6 +47,11 @@ public class SimulatedPaymentGateway implements PaymentGateway {
     }
 
     @Override
+    public void refund(String paymentId, java.math.BigDecimal amount) {
+        approved.remove(paymentId);
+    }
+
+    @Override
     public GatewayStatus findStatus(String paymentId) {
         return approved.contains(paymentId) ? GatewayStatus.APPROVED : GatewayStatus.NOT_FOUND;
     }
