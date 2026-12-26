@@ -99,6 +99,8 @@ public class Reservation {
         }
     }
 
+    public boolean isDeadlineExtended() { return deadlineExtended; }
+
     public ReservationStatus getStatus() { return status; }
     public void setStatus(ReservationStatus status) { this.status = status; }
 }
