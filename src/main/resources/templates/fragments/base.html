@@ -38,6 +38,7 @@
         </a>
         <nav class="row gap-sm">
             <a class="btn btn-ghost btn-sm" th:if="${currentUser == null}" th:href="@{/login}">Entrar</a>
+            <a class="btn btn-ghost btn-sm" th:if="${currentUser != null}" th:href="@{/my-tickets}">Meus ingressos</a>
             <span class="muted small" th:if="${currentUser != null}" th:text="${currentUser}">usuario</span>
             <form method="post" th:if="${currentUser != null}" th:action="@{/logout}">
                 <button class="btn btn-ghost btn-sm" type="submit">Sair</button>
