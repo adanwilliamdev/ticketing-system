@@ -39,7 +39,7 @@ public class AccountService implements UserDetailsService {
     @Override
     public UserDetails loadUserByUsername(String email) {
         return accounts.findByEmail(normalize(email))
-                .map(a -> new AccountPrincipal(a.getId(), a.getEmail(), a.getPasswordHash()))
+                .map(a -> new AccountPrincipal(a.getId(), a.getEmail(), a.getPasswordHash(), a.getRole()))
                 .orElseThrow(() -> new UsernameNotFoundException("Unknown account"));
     }
 
