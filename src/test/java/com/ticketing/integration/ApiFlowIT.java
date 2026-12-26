@@ -46,6 +46,22 @@ class ApiFlowIT extends AbstractIntegrationTest {
     }
 
     @Test
+    void seatStatusListsOnlyTakenSeatsAndRevalidates() {
+        Event event = createEvent(3);
+        as("mapa@test.com").postForEntity("/api/reservations",
+                reservationBody(event, seat(2), "mapa@test.com"), String.class);
+        String url = "/api/events/" + event.getId() + "/seats/status";
+
+        ResponseEntity<String> first = http.getForEntity(url, String.class);
+        assertThat(first.getBody()).isEqualTo("{\"" + seat(2) + "\":\"RESERVED\"}");
+
+        HttpHeaders headers = new HttpHeaders();
+        headers.setIfNoneMatch(first.getHeaders().getETag());
+        ResponseEntity<String> again = http.exchange(url, HttpMethod.GET, new HttpEntity<>(headers), String.class);
+        assertThat(again.getStatusCode()).isEqualTo(HttpStatus.NOT_MODIFIED);
+    }
+
+    @Test
     void draftEventsAreNotVisible() {
         Event event = createEvent(2);
         jdbc.update("update events set status = 'DRAFT'");
