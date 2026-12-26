@@ -15,6 +15,8 @@
       var seconds = remaining % 60;
       value.textContent = minutes + ':' + (seconds < 10 ? '0' : '') + seconds;
       if (remaining <= 60) countdown.classList.add('urgent');
+      var extend = document.getElementById('extend-form');
+      if (extend && remaining < Number(extend.getAttribute('data-show-below'))) extend.classList.remove('hidden');
       if (remaining <= 0) {
         clearInterval(timer);
         window.location.reload();
@@ -23,6 +25,24 @@
 
     var timer = setInterval(tick, 1000);
     tick();
+  }
+
+  // Enquanto o pagamento está em processamento, consulta o servidor e recarrega quando houver resposta.
+  var pending = document.getElementById('payment-pending');
+  if (pending) {
+    var check = function () {
+      fetch(pending.getAttribute('data-status-url'), { headers: { Accept: 'application/json' } })
+        .then(function (response) {
+          if (response.redirected) { window.location.reload(); return null; } // sessão expirou
+          return response.ok ? response.json() : null;
+        })
+        .then(function (data) {
+          if (data && data.pending === false) window.location.reload();
+          else setTimeout(check, 5000);
+        })
+        .catch(function () { setTimeout(check, 5000); });
+    };
+    setTimeout(check, 5000);
   }
 
   // Evita envio duplo do pagamento; a chave de idempotência do formulário protege o servidor de qualquer forma.
