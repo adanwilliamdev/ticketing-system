@@ -1,5 +1,6 @@
 package com.ticketing.service;
 
+import org.springframework.data.domain.PageRequest;
 import com.ticketing.exception.ErrorCode;
 import com.ticketing.config.LimitProperties;
 import com.ticketing.exception.TooManyRequestsException;
@@ -36,7 +37,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 /**
  * Regras de reserva. Ordem das operações em escritas: lock distribuído -> transação -> COMMIT -> libera o lock.
- * Ordem fixa de locks de linha (evento -> assento -> reserva) em todos os fluxos, para que transações
+ * Ordem fixa de locks de linha (assento -> reserva -> evento) em todos os fluxos, para que transações
  * concorrentes nunca se travem em ciclo.
  */
 @Service
@@ -47,6 +48,8 @@ public class ReservationService {
     static final LockOptions CREATE_LOCK = new LockOptions(5_000, 10_000);
     static final LockOptions RELEASE_LOCK = new LockOptions(5_000, 5_000);
     public static final int CONFIRM_EXTENSION_MINUTES = 5;
+    private static final int BATCH_SIZE = 100;
+    private static final int MAX_BATCHES_PER_RUN = 50;
 
     private final EventRepository events;
     private final TicketRepository tickets;
@@ -85,6 +88,14 @@ public class ReservationService {
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.RESERVATION_NOT_FOUND));
     }
 
+    /** As 100 reservas mais recentes do usuário. */
+    public List<ReservationResponse> listForUser(String userId) {
+        LocalDateTime now = now();
+        return reservations.findViewsByUser(userId, PageRequest.of(0, 100)).stream()
+                .map(view -> Mappers.toReservationResponse(view, now))
+                .toList();
+    }
+
     public ReservationResponse createReservation(CreateReservationRequest request, String userId, String email,
                                                  String clientIp) {
         if (!limiter.tryAcquire("reserve:" + clientIp, limits.reservationAttemptsPerMinute(), 60)) {
@@ -111,7 +122,7 @@ public class ReservationService {
             throw new BusinessException(ErrorCode.RESERVATION_LIMIT_REACHED);
         }
 
-        Event event = events.findByIdForUpdate(request.eventId())
+        Event event = events.findById(request.eventId())
                 .orElseThrow(() -> new ResourceNotFoundException(ErrorCode.EVENT_NOT_FOUND));
         if (event.getStatus() != EventStatus.PUBLISHED || !event.getStartDateTime().isAfter(now())) {
             throw new BusinessException(ErrorCode.SALES_CLOSED);
@@ -131,7 +142,6 @@ public class ReservationService {
 
         LocalDateTime now = now();
         ticket.changeStatus(TicketStatus.RESERVED);
-        event.decrementAvailable();
 
         Reservation reservation = reservations.saveAndFlush(new Reservation(
                 tokens.generate(),
@@ -141,6 +151,11 @@ public class ReservationService {
                 email,
                 clientIp,
                 now.plusMinutes(timeoutMinutes)));
+
+        // Por último, para a linha do evento (disputada por todos os assentos) ficar travada o mínimo possível.
+        if (events.takeSeat(event.getId(), now) == 0) {
+            throw new BusinessException(ErrorCode.SOLD_OUT);
+        }
 
         log.info("Reservation created successfully: {}", reservation.getReservationToken());
         return Mappers.toReservationResponse(new ReservationView(
@@ -167,7 +182,6 @@ public class ReservationService {
      * pagamento em aberto. <b>Deve rodar dentro de uma transação.</b> Tudo é relido já com lock.
      */
     private ReleaseResult release(ReservationView reservation, boolean onlyIfExpired) {
-        Event event = events.findByIdForUpdate(reservation.eventId()).orElse(null);
         Ticket ticket = tickets.findByIdForUpdate(reservation.ticketId()).orElse(null);
         Reservation current = reservations.findByIdForUpdate(reservation.id()).orElse(null);
         if (current == null) {
@@ -185,10 +199,8 @@ public class ReservationService {
         if (ticket != null) {
             ticket.changeStatus(TicketStatus.AVAILABLE);
         }
-        if (event != null) {
-            event.incrementAvailable();
-        }
         current.setStatus(ReservationStatus.CANCELLED);
+        events.returnSeat(reservation.eventId());
         return ReleaseResult.RELEASED;
     }
 
@@ -212,19 +224,29 @@ public class ReservationService {
     }
 
     public int expireReservations() {
-        List<ReservationView> expired = reservations.findExpiredActive(now());
-        log.info("Found {} expired reservations to process", expired.size());
-
+        LocalDateTime cutoff = now();
         int released = 0;
-        for (ReservationView reservation : expired) {
-            try {
-                if (releaseWithLock(reservation, true) == ReleaseResult.RELEASED) {
-                    released++;
+        for (int batch = 0; batch < MAX_BATCHES_PER_RUN; batch++) {
+            List<ReservationView> expired = reservations.findExpiredActive(cutoff, PageRequest.of(0, BATCH_SIZE));
+            int releasedInBatch = 0;
+            for (ReservationView reservation : expired) {
+                try {
+                    if (releaseWithLock(reservation, true) == ReleaseResult.RELEASED) {
+                        releasedInBatch++;
+                    }
+                } catch (RuntimeException error) {
+                    log.error("Error processing expired reservation: {} ({})", reservation.reservationToken(),
+                            error.getMessage());
                 }
-            } catch (RuntimeException error) {
-                log.error("Error processing expired reservation: {} ({})", reservation.reservationToken(),
-                        error.getMessage());
             }
+            released += releasedInBatch;
+            // Sem progresso (locks ocupados), deixa para a próxima execução em vez de girar em falso.
+            if (expired.size() < BATCH_SIZE || releasedInBatch == 0) {
+                break;
+            }
+        }
+        if (released > 0) {
+            log.info("Released {} expired reservations", released);
         }
         return released;
     }
