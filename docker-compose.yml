@@ -37,6 +37,7 @@ services:
       DB_PASSWORD: ticketing_pass
       REDIS_HOST: redis
       SEED_ENABLED: "true"
+      PAYMENT_SIMULATOR_MODE: ${PAYMENT_SIMULATOR_MODE:-APPROVE}
     ports:
       - "8080:8080"
     depends_on:
