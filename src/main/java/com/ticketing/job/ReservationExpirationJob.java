@@ -1,5 +1,6 @@
 package com.ticketing.job;
 
+import com.ticketing.service.CancellationService;
 import com.ticketing.service.PaymentService;
 import com.ticketing.service.ReservationService;
 import org.slf4j.Logger;
@@ -21,19 +22,34 @@ public class ReservationExpirationJob {
 
     private final ReservationService reservations;
     private final PaymentService payments;
+    private final CancellationService cancellations;
 
-    public ReservationExpirationJob(ReservationService reservations, PaymentService payments) {
+    public ReservationExpirationJob(ReservationService reservations, PaymentService payments,
+                                    CancellationService cancellations) {
         this.reservations = reservations;
         this.payments = payments;
+        this.cancellations = cancellations;
     }
 
     @Scheduled(fixedDelayString = "${ticketing.expiration.interval-ms:60000}", initialDelay = 0)
-    public void run() {
-        try {
+    public void expire() {
+        safely("expiration", reservations::expireReservations);
+    }
+
+    /** Separado da expiração: um gateway lento não impede a liberação de assentos. */
+    @Scheduled(fixedDelayString = "${ticketing.expiration.interval-ms:60000}", initialDelay = 0)
+    public void reconcile() {
+        safely("reconciliation", () -> {
             payments.reconcilePendingPayments();
-            reservations.expireReservations();
+            cancellations.processCancelledEvents();
+        });
+    }
+
+    private static void safely(String name, Runnable task) {
+        try {
+            task.run();
         } catch (RuntimeException error) {
-            log.error("Reservation expiration job failed: {}", error.getMessage());
+            log.error("Job {} failed: {}", name, error.getMessage());
         }
     }
 }
