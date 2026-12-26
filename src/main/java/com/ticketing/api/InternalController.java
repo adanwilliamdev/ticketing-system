@@ -1,5 +1,6 @@
 package com.ticketing.api;
 
+import com.ticketing.service.CancellationService;
 import com.ticketing.service.PaymentService;
 import com.ticketing.config.TicketingProperties;
 import com.ticketing.service.ReservationService;
@@ -23,10 +24,12 @@ public class InternalController {
 
     private final ReservationService reservations;
     private final PaymentService payments;
+    private final CancellationService cancellations;
     private final String cronSecret;
 
     public InternalController(ReservationService reservations, PaymentService payments,
-                              TicketingProperties properties) {
+                              TicketingProperties properties, CancellationService cancellations) {
+        this.cancellations = cancellations;
         this.reservations = reservations;
         this.payments = payments;
         this.cronSecret = properties.cronSecret();
@@ -39,6 +42,7 @@ public class InternalController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("error", "Unauthorized"));
         }
         payments.reconcilePendingPayments();
+        cancellations.processCancelledEvents();
         return ResponseEntity.ok(Map.of("released", reservations.expireReservations()));
     }
 
