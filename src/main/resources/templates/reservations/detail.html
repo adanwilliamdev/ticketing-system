@@ -97,6 +97,8 @@
                 <p class="lead">Pagamento confirmado!</p>
                 <p class="muted small"
                    th:text="'Assento ' + ${reservation.seatNumber} + ' para ' + ${reservation.eventName} + ' garantido.'">Garantido.</p>
+                <div th:utext="${qrSvg}"></div>
+                <p class="muted xsmall" style="word-break: break-all" th:text="${ticketCode}">código</p>
             </div>
         </section>
 
