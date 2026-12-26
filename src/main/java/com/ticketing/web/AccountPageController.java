@@ -44,7 +44,7 @@ public class AccountPageController {
         try {
             registrations.register(email, password, request.getRemoteAddr());
         } catch (TicketingException ex) {
-            redirect.addFlashAttribute("registerError", ErrorMessages.translate(ex.getMessage()));
+            redirect.addFlashAttribute("registerError", ErrorMessages.translate(ex.code()));
             return "redirect:/register";
         }
         redirect.addFlashAttribute("registered", true);
