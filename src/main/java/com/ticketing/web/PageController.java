@@ -1,5 +1,6 @@
 package com.ticketing.web;
 
+import com.ticketing.service.TicketCodeService;
 import com.ticketing.exception.ErrorCode;
 import com.ticketing.security.AccountPrincipal;
 import jakarta.servlet.http.HttpServletRequest;
@@ -40,9 +41,11 @@ public class PageController {
     private final ReservationService reservations;
     private final PaymentService payments;
     private final Validator validator;
+    private final TicketCodeService codes;
 
     public PageController(CatalogService catalog, ReservationService reservations, PaymentService payments,
-                          Validator validator) {
+                          Validator validator, TicketCodeService codes) {
+        this.codes = codes;
         this.catalog = catalog;
         this.reservations = reservations;
         this.payments = payments;
@@ -53,6 +56,12 @@ public class PageController {
     public String home(Model model) {
         model.addAttribute("events", catalog.listUpcomingEvents().stream().map(Mappers::toEventResponse).toList());
         return "events/list";
+    }
+
+    @GetMapping("/my-tickets")
+    public String myTickets(@AuthenticationPrincipal AccountPrincipal me, Model model) {
+        model.addAttribute("reservations", reservations.listForUser(me.userId()));
+        return "reservations/list";
     }
 
     @GetMapping("/events/{id:\\d+}")
@@ -104,6 +113,11 @@ public class PageController {
         }
         boolean active = reservation.status() == ReservationStatus.ACTIVE;
         model.addAttribute("reservation", reservation);
+        if (reservation.status() == ReservationStatus.COMPLETED) {
+            long id = reservations.getReservationByToken(token).id();
+            model.addAttribute("qrSvg", codes.qrSvg(id));
+            model.addAttribute("ticketCode", codes.code(id));
+        }
         boolean paymentPending = active && payments.isPaymentPending(token);
         model.addAttribute("active", active);
         model.addAttribute("paymentPending", paymentPending);
