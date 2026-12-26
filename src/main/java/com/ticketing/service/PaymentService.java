@@ -198,10 +198,13 @@ public class PaymentService {
                 LockResult<Payment> result = locks.tryWithLock("reservation:" + reservation.reservationToken(),
                         RESERVATION_LOCK, () -> {
                             GatewayStatus outcome = gateway.findStatus(payment.getPaymentId());
+                            if (outcome == GatewayStatus.PENDING) {
+                                return payment;
+                            }
                             return settle(payment.getPaymentId(), reservation, outcome == GatewayStatus.APPROVED,
                                     "Reconciliation: " + outcome);
                         });
-                if (result.acquired()) {
+                if (result.acquired() && result.value().getStatus() != PaymentStatus.PENDING) {
                     resolved++;
                 }
             } catch (RuntimeException error) {
