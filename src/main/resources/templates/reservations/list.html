@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="pt-BR" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/base :: head('Meus ingressos')}"></head>
+<body>
+<div th:replace="~{fragments/base :: header}"></div>
+<main class="container">
+    <div class="narrow stack-lg">
+        <h1 class="section-title">Meus ingressos</h1>
+        <p class="muted" th:if="${#lists.isEmpty(reservations)}">Você ainda não tem reservas.</p>
+        <a class="card card-link" th:each="r : ${reservations}"
+           th:href="@{/reservations/{token}(token=${r.reservationToken})}">
+            <div class="card-content padded row between">
+                <span><span class="strong" th:text="${r.eventName}">Evento</span>
+                    <span class="muted small" th:text="' · Assento ' + ${r.seatNumber}">assento</span></span>
+                <span class="badge badge-secondary"
+                      th:text="${r.status.name() == 'ACTIVE' and r.timeRemainingSeconds <= 0} ? 'Expirada' : ${r.status.label}">Paga</span>
+            </div>
+        </a>
+    </div>
+</main>
+</body>
+</html>
