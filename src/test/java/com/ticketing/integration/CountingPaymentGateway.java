@@ -18,6 +18,7 @@ public class CountingPaymentGateway implements PaymentGateway {
     private final AtomicInteger pendingFailures = new AtomicInteger();
     private final Set<String> approved = ConcurrentHashMap.newKeySet();
     private volatile long delayMs = 100;
+    private volatile GatewayStatus forcedStatus;
 
     @Override
     public void charge(GatewayCharge charge) {
@@ -36,6 +37,9 @@ public class CountingPaymentGateway implements PaymentGateway {
 
     @Override
     public GatewayStatus findStatus(String paymentId) {
+        if (forcedStatus != null) {
+            return forcedStatus;
+        }
         return approved.contains(paymentId) ? GatewayStatus.APPROVED : GatewayStatus.NOT_FOUND;
     }
 
@@ -58,5 +62,11 @@ public class CountingPaymentGateway implements PaymentGateway {
         approved.clear();
         pendingFailures.set(0);
         delayMs = 100;
+        forcedStatus = null;
+    }
+
+    /** Força a resposta de {@code findStatus}; {@code null} volta ao normal. */
+    public void forceStatus(GatewayStatus status) {
+        forcedStatus = status;
     }
 }
