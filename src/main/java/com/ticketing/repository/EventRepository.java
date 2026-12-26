@@ -16,6 +16,12 @@ public interface EventRepository extends JpaRepository<Event, Long> {
     @Query("select e from Event e where e.id = :id")
     Optional<Event> findByIdForUpdate(@Param("id") Long id);
 
+    /** Publicados e ainda não iniciados, inclusive os esgotados (vitrine das páginas). */
+    @Query("select e from Event e where e.status = com.ticketing.domain.EventStatus.PUBLISHED "
+            + "and e.startDateTime > :now "
+            + "order by e.startDateTime, e.id")
+    List<Event> findUpcoming(@Param("now") LocalDateTime now);
+
     @Query("select e from Event e where e.availableTickets > 0 and e.status = com.ticketing.domain.EventStatus.PUBLISHED "
             + "and e.startDateTime > :now "
             + "order by e.startDateTime, e.id")
