@@ -50,10 +50,8 @@ class PaymentConcurrencyIT extends AbstractIntegrationTest {
 
         List<Outcome<Payment>> results = Concurrent.run(10, i -> () -> paymentService.processPayment(pay(token, key)));
 
-        assertThat(results).filteredOn(Outcome::succeeded).hasSize(1);
-        assertThat(results).filteredOn(o -> !o.succeeded())
-                .hasSize(9)
-                .allSatisfy(o -> assertThat(o.error()).isInstanceOf(DuplicatePaymentException.class));
+        // Todas recebem o resultado do único pagamento.
+        assertThat(results).allMatch(Outcome::succeeded);
 
         assertThat(gateway.attempts()).as("cobranças no gateway").isEqualTo(1);
         assertThat(count("payments")).isEqualTo(1);
@@ -82,7 +80,7 @@ class PaymentConcurrencyIT extends AbstractIntegrationTest {
     }
 
     @Test
-    void repeatingASettledPaymentIsRejectedWithoutChargingAgain() {
+    void repeatingASettledPaymentReturnsTheOriginalWithoutChargingAgain() {
         Event event = createEvent(5);
         String token = reserve(event, 1);
         String key = UUID.randomUUID().toString();
@@ -90,7 +88,8 @@ class PaymentConcurrencyIT extends AbstractIntegrationTest {
         Payment first = paymentService.processPayment(pay(token, key));
         assertThat(first.getStatus()).isEqualTo(PaymentStatus.COMPLETED);
 
-        assertThatThrownBy(() -> paymentService.processPayment(pay(token, key)))
+        assertThat(paymentService.processPayment(pay(token, key)).getPaymentId()).isEqualTo(first.getPaymentId());
+        assertThatThrownBy(() -> paymentService.processPayment(new PaymentRequest(token, PaymentMethod.CREDIT_CARD, key)))
                 .isInstanceOf(DuplicatePaymentException.class);
 
         assertThat(gateway.attempts()).isEqualTo(1);
