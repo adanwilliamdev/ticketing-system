@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.Locale;
 import org.springframework.context.event.EventListener;
@@ -23,6 +24,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class LoginThrottle extends OncePerRequestFilter {
 
     private static final long WINDOW_SECONDS = 900;
+    private static final Duration KNOWN_FOR = Duration.ofDays(30);
 
     private final RateLimiter limiter;
     private final int maxPerIp;
@@ -49,7 +51,9 @@ public class LoginThrottle extends OncePerRequestFilter {
                 response.sendError(429, "Too many login attempts");
                 return;
             }
-            if (email != null && !limiter.tryAcquire(accountKey(email), maxPerAccount, WINDOW_SECONDS)) {
+            // IP que já entrou nesta conta não é barrado por erros de terceiros; o limite por IP continua valendo.
+            if (email != null && !limiter.isKnown(knownKey(email, request.getRemoteAddr()))
+                    && !limiter.tryAcquire(accountKey(email), maxPerAccount, WINDOW_SECONDS)) {
                 limiter.refund(accountKey(email));
                 response.sendError(429, "Too many login attempts");
                 return;
@@ -62,12 +66,22 @@ public class LoginThrottle extends OncePerRequestFilter {
     public void onSuccess(AuthenticationSuccessEvent event) {
         if (event.getAuthentication().getDetails() instanceof WebAuthenticationDetails details) {
             limiter.refund("login:" + details.getRemoteAddress());
-            limiter.refund(accountKey(event.getAuthentication().getName()));
+            String email = event.getAuthentication().getName();
+            String known = knownKey(email, details.getRemoteAddress());
+            // Para IP já conhecido nada foi contado na conta, então não há o que devolver.
+            if (!limiter.isKnown(known)) {
+                limiter.refund(accountKey(email));
+            }
+            limiter.remember(known, KNOWN_FOR);
         }
     }
 
     private static String accountKey(String email) {
         return "login-account:" + email.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private static String knownKey(String email, String ip) {
+        return "login-known:" + email.trim().toLowerCase(Locale.ROOT) + ":" + ip;
     }
 
     private static String basicUser(String header) {
