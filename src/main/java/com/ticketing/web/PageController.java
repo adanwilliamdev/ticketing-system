@@ -168,7 +168,12 @@ public class PageController {
                       RedirectAttributes redirect) {
         try {
             reservations.requireOwner(token, me.userId());
-            payments.processPayment(new PaymentRequest(token, paymentMethod, idempotencyKey));
+            PaymentRequest request = new PaymentRequest(token, paymentMethod, idempotencyKey);
+            if (!validator.validate(request).isEmpty()) {
+                redirect.addFlashAttribute("paymentError", "Não foi possível enviar o pagamento. Tente de novo.");
+                return "redirect:/reservations/" + token;
+            }
+            payments.processPayment(request);
         } catch (TicketingException ex) {
             redirect.addFlashAttribute("paymentError", ErrorMessages.translate(ex.code()));
         }
