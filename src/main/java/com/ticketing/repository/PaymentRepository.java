@@ -23,7 +23,8 @@ public interface PaymentRepository extends JpaRepository<Payment, Long> {
 
     boolean existsByReservationIdAndStatus(Long reservationId, PaymentStatus status);
 
-    List<Payment> findByStatusAndCreatedAtBefore(PaymentStatus status, LocalDateTime before);
+    List<Payment> findByStatusAndCreatedAtBeforeAndIdGreaterThanOrderById(PaymentStatus status, LocalDateTime before,
+            Long afterId, org.springframework.data.domain.Pageable page);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from Payment p where p.paymentId = :paymentId")
