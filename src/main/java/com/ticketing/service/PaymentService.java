@@ -4,6 +4,7 @@ import com.ticketing.repository.EventRepository;
 import com.ticketing.domain.Event;
 import com.ticketing.domain.EventStatus;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.domain.PageRequest;
 import java.util.List;
 import com.ticketing.exception.ErrorCode;
 import com.ticketing.config.TicketingProperties;
@@ -56,6 +57,7 @@ public class PaymentService {
     static final LockOptions PAYMENT_LOCK = new LockOptions(10_000, 30_000);
     static final LockOptions RESERVATION_LOCK = new LockOptions(5_000, 20_000);
     static final String CURRENCY = "BRL";
+    private static final int RECONCILIATION_BATCH = 100;
 
     private final ReservationService reservationService;
     private final ReservationRepository reservations;
@@ -223,27 +225,34 @@ public class PaymentService {
     public int reconcilePendingPayments() {
         LocalDateTime limit = ReservationService.now().minus(Duration.ofMillis(reconciliationAfterMs));
         int resolved = 0;
-        for (Payment payment : payments.findByStatusAndCreatedAtBefore(PaymentStatus.PENDING, limit)) {
-            try {
-                ReservationView reservation = reservations.findViewById(payment.getReservationId()).orElseThrow();
-                LockResult<Payment> result = locks.tryWithLock("reservation:" + reservation.reservationToken(),
-                        RESERVATION_LOCK, () -> {
-                            GatewayStatus outcome = queryStatus(payment.getPaymentId());
-                            if (outcome == GatewayStatus.PENDING) {
-                                return payment;
-                            }
-                            return settle(payment.getPaymentId(), reservation, outcome == GatewayStatus.APPROVED,
-                                    "Reconciliation: " + outcome);
-                        });
-                if (result.acquired() && result.value().getStatus() != PaymentStatus.PENDING) {
-                    resolved++;
-                    continue;
+        long afterId = 0;
+        List<Payment> batch;
+        do {
+            batch = payments.findByStatusAndCreatedAtBeforeAndIdGreaterThanOrderById(PaymentStatus.PENDING, limit,
+                    afterId, PageRequest.of(0, RECONCILIATION_BATCH));
+            for (Payment payment : batch) {
+                afterId = payment.getId();
+                try {
+                    ReservationView reservation = reservations.findViewById(payment.getReservationId()).orElseThrow();
+                    LockResult<Payment> result = locks.tryWithLock("reservation:" + reservation.reservationToken(),
+                            RESERVATION_LOCK, () -> {
+                                GatewayStatus outcome = queryStatus(payment.getPaymentId());
+                                if (outcome == GatewayStatus.PENDING) {
+                                    return payment;
+                                }
+                                return settle(payment.getPaymentId(), reservation, outcome == GatewayStatus.APPROVED,
+                                        "Reconciliation: " + outcome);
+                            });
+                    if (result.acquired() && result.value().getStatus() != PaymentStatus.PENDING) {
+                        resolved++;
+                        continue;
+                    }
+                } catch (RuntimeException error) {
+                    log.error("Could not reconcile payment {}", payment.getPaymentId(), error);
                 }
-            } catch (RuntimeException error) {
-                log.error("Could not reconcile payment {}", payment.getPaymentId(), error);
+                flagIfStuck(payment);
             }
-            flagIfStuck(payment);
-        }
+        } while (batch.size() == RECONCILIATION_BATCH);
         return resolved;
     }
 
