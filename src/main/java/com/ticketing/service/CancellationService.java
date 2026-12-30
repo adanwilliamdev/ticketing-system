@@ -21,6 +21,8 @@ public class CancellationService {
 
     private static final Logger log = LoggerFactory.getLogger(CancellationService.class);
 
+    private static final int BATCH_SIZE = 100;
+
     private final EventRepository events;
     private final ReservationRepository reservations;
     private final ReservationService reservationService;
@@ -36,20 +38,29 @@ public class CancellationService {
 
     public void processCancelledEvents() {
         for (Event event : events.findByStatus(EventStatus.CANCELLED)) {
-            List<ReservationView> open = reservations.findViewsByEvent(event.getId(),
-                    List.of(ReservationStatus.ACTIVE, ReservationStatus.COMPLETED), PageRequest.of(0, 100));
-            for (ReservationView reservation : open) {
-                try {
-                    if (reservation.status() == ReservationStatus.ACTIVE) {
-                        reservationService.releaseReservation(reservation.reservationToken());
-                    } else {
-                        payments.refund(reservation);
-                    }
-                } catch (RuntimeException error) {
-                    log.error("Could not close reservation {} of cancelled event {}", reservation.id(),
-                            event.getId(), error);
+            long afterId = 0;
+            List<ReservationView> open;
+            do {
+                open = reservations.findViewsByEventAfter(event.getId(),
+                        List.of(ReservationStatus.ACTIVE, ReservationStatus.COMPLETED), afterId,
+                        PageRequest.of(0, BATCH_SIZE));
+                for (ReservationView reservation : open) {
+                    close(event, reservation);
+                    afterId = reservation.id();
                 }
+            } while (open.size() == BATCH_SIZE);
+        }
+    }
+
+    private void close(Event event, ReservationView reservation) {
+        try {
+            if (reservation.status() == ReservationStatus.ACTIVE) {
+                reservationService.releaseReservation(reservation.reservationToken());
+            } else {
+                payments.refund(reservation);
             }
+        } catch (RuntimeException error) {
+            log.error("Could not close reservation {} of cancelled event {}", reservation.id(), event.getId(), error);
         }
     }
 }
