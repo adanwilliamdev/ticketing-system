@@ -37,6 +37,11 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
     List<ReservationView> findViewsByEvent(@Param("eventId") Long eventId,
             @Param("statuses") List<ReservationStatus> statuses, Pageable page);
 
+    /** Paginação por cursor: itens que falham não impedem o avanço para os seguintes. */
+    @Query(VIEW_SELECT + "and r.eventId = :eventId and r.status in :statuses and r.id > :afterId order by r.id")
+    List<ReservationView> findViewsByEventAfter(@Param("eventId") Long eventId,
+            @Param("statuses") List<ReservationStatus> statuses, @Param("afterId") Long afterId, Pageable page);
+
     /** Marca a entrada uma única vez; 0 significa ingresso já usado ou não pago. */
     @Transactional
     @Modifying
