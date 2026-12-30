@@ -82,6 +82,7 @@ Enquanto houver um pagamento `PENDING`, o assento não é liberado por cancelame
 - **Autenticação.** Login por formulário nas páginas e HTTP Basic na API, que não usa sessão. Senhas com BCrypt. O dono da reserva vem sempre do usuário autenticado.
 - **CSRF.** Ativo em todos os formulários. A API ignora cookies e o endpoint interno usa Bearer token.
 - **Limites.** 4 reservas ativas por usuário e 8 por IP; 30 tentativas de reserva por minuto, 5 cadastros por hora e 10 falhas de login a cada 15 minutos por IP (30 por conta).
+- **Produção.** Defina `SPRING_PROFILES_ACTIVE=prod` e um `TICKET_SECRET` aleatório de pelo menos 32 bytes; sem isso a aplicação não sobe.
 - **Proxy.** Atrás de um proxy confiável, defina `FORWARD_HEADERS_STRATEGY=native`; sem isso, todos os clientes compartilham o mesmo limite de IP. Com HTTPS, defina `COOKIE_SECURE=true`.
 - **Dados pessoais.** O IP do cliente é gravado na reserva. Defina uma política de retenção antes de usar com pessoas reais (LGPD).
 
