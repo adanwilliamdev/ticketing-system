@@ -1,5 +1,6 @@
 package com.ticketing.security;
 
+import java.time.Duration;
 import java.util.List;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
@@ -42,6 +43,15 @@ public class RateLimiter {
     public long increment(String key, long windowSeconds) {
         Long count = redis.execute(INCREMENT, List.of("rate:" + key), String.valueOf(windowSeconds));
         return count == null ? 0 : count;
+    }
+
+    /** Marca uma chave como conhecida por um tempo. */
+    public void remember(String key, Duration ttl) {
+        redis.opsForValue().set("rate:" + key, "1", ttl);
+    }
+
+    public boolean isKnown(String key) {
+        return Boolean.TRUE.equals(redis.hasKey("rate:" + key));
     }
 
     /** Devolve uma tentativa contada (ex.: login bem-sucedido), sem criar chave nem renovar a janela. */
